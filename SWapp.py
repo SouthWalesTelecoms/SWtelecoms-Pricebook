@@ -2084,538 +2084,574 @@ def zs_is_licence_error(err):
 # ─── SIGNED PAPERWORK AUTOMATION: the Zoho CRM function (Deluge) the Admin panel fills in ─────────────
 ZOHO_SIGNED_FN = r'''string standalone.__FN__(String request_id)
 {
-	// Signed paperwork automation - made by the SYGroup Pricebook (Admin -> Zoho).
-	// Zoho Flow runs this when a Zoho Sign envelope sent from the pricebook is completed.
-	// It opens/converts the account, files the signed PDF under Legal Contracts, marks the deal won
-	// and raises the onboarding tickets in Zoho Desk.
-	// ---------------- settings (filled in by the pricebook) ----------------
-	SIGN_BASE = "https://sign.zoho.__DC__/api/v1";
-	DESK_BASE = "https://desk.zoho.__DC__/api/v1";
-	CONTRACT_MODULE = "__CONTRACT_MODULE__";
-	F_ACCOUNT = "__F_ACCOUNT__";
-	F_NAME = "__F_NAME__";
-	F_TYPE = "__F_TYPE__";
-	TYPE_VALUE = "__TYPE_VALUE__";
-	F_AMOUNT = "__F_AMOUNT__";
-	F_PERIOD = "__F_PERIOD__";
-	PERIOD_VALUE = "__PERIOD_VALUE__";
-	F_START = "__F_START__";
-	F_END = "__F_END__";
-	WON_STAGE = "__WON_STAGE__";
-	ACCOUNT_TYPE = "__ACCOUNT_TYPE__";
-	DEPT_PROVISIONING = "__DEPT_PROV__";
-	DEPT_BILLING = "__DEPT_BILL__";
-	BILLING_ASSIGNEE = "__BILL_AGENT__";
-	// ------------------------------------------------------------------------
-	report = list();
-	request_id = request_id.trim();
-	// 1. The completed envelope and the pricebook reference inside it
-	sresp = invokeurl
-	[
-		url :SIGN_BASE + "/requests/" + request_id
-		type :GET
-		connection:"zohosign"
-	];
-	req = sresp.get("requests");
-	if(req == null)
+// Signed paperwork automation - made by the SYGroup Pricebook (Admin -> Zoho).
+// Zoho Flow runs this when a Zoho Sign envelope sent from the pricebook is completed.
+// It opens/converts the account, files the signed PDF under Legal Contracts, marks the deal won
+// and raises the onboarding tickets in Zoho Desk.
+// Brand-aware: South Wales Telecoms paperwork goes to the SOUTH WALES Desk departments.
+// ---------------- settings (filled in by the pricebook) ----------------
+SIGN_BASE = "https://sign.zoho.__DC__/api/v1";
+DESK_BASE = "https://desk.zoho.__DC__/api/v1";
+CONTRACT_MODULE = "__CONTRACT_MODULE__";
+F_ACCOUNT = "__F_ACCOUNT__";
+F_NAME = "__F_NAME__";
+F_TYPE = "__F_TYPE__";
+TYPE_VALUE = "__TYPE_VALUE__";
+F_AMOUNT = "__F_AMOUNT__";
+F_PERIOD = "__F_PERIOD__";
+PERIOD_VALUE = "__PERIOD_VALUE__";
+F_START = "__F_START__";
+F_END = "__F_END__";
+WON_STAGE = "__WON_STAGE__";
+ACCOUNT_TYPE = "__ACCOUNT_TYPE__";
+ACCOUNT_TYPE_SYPLUS = "__ACCOUNT_TYPE_SYPLUS__";
+ACCOUNT_TYPE_SW = "__ACCOUNT_TYPE_SW__";
+DEPT_PROVISIONING = "__DEPT_PROV__";
+DEPT_BILLING = "__DEPT_BILL__";
+BILLING_ASSIGNEE = "__BILL_AGENT__";
+DEPT_PROVISIONING_SW = "__DEPT_PROV_SW__";
+DEPT_BILLING_SW = "__DEPT_BILL_SW__";
+BILLING_ASSIGNEE_SW = "__BILL_AGENT_SW__";
+// ------------------------------------------------------------------------
+report = list();
+request_id = request_id.trim();
+// 1. The completed envelope and the pricebook reference inside it
+sresp = invokeurl
+[
+	url :SIGN_BASE + "/requests/" + request_id
+	type :GET
+	connection:"zohosign"
+];
+req = sresp.get("requests");
+if(req == null)
+{
+	return "Zoho Sign request " + request_id + " not found: " + sresp.toString();
+}
+env_desc = ifnull(req.get("description"),"");
+deal_id = "";
+kind = "pack";
+is_primary = false;
+if(env_desc.contains("SYC deal "))
+{
+	// Sent from the app through the Zoho Sign API: the reference is in the envelope description
+	marker = env_desc.subString(env_desc.indexOf("SYC deal ")).replaceAll(" deal ",";deal=").replaceAll(" kind ",";kind=").replaceAll(" primary ",";primary=").replaceAll(" end",";end");
+	for each  part in marker.toList(";")
 	{
-		return "Zoho Sign request " + request_id + " not found: " + sresp.toString();
+		if(part.startsWith("deal="))
+		{
+			deal_id = part.getSuffix("deal=");
+		}
+		else if(part.startsWith("kind="))
+		{
+			kind = part.getSuffix("kind=");
+		}
+		else if(part == "primary=1")
+		{
+			is_primary = true;
+		}
 	}
-	env_desc = ifnull(req.get("description"),"");
-	deal_id = "";
-	kind = "pack";
-	is_primary = false;
-	if(env_desc.contains("SYC deal "))
+	if(deal_id == "")
 	{
-		// Sent from the app through the Zoho Sign API: the reference is in the envelope description
-		marker = env_desc.subString(env_desc.indexOf("SYC deal ")).replaceAll(" deal ",";deal=").replaceAll(" kind ",";kind=").replaceAll(" primary ",";primary=").replaceAll(" end",";end");
-		for each part in marker.toList(";")
-		{
-			if(part.startsWith("deal="))
-			{
-				deal_id = part.getSuffix("deal=");
-			}
-			else if(part.startsWith("kind="))
-			{
-				kind = part.getSuffix("kind=");
-			}
-			else if(part == "primary=1")
-			{
-				is_primary = true;
-			}
-		}
-		if(deal_id == "")
-		{
-			return "No deal reference in the envelope.";
-		}
+		return "No deal reference in the envelope.";
 	}
-	else
+}
+else
+{
+	// Uploaded by hand in Zoho Sign: the reference is in the file name, e.g. ..._SYC-123456-pack-P.pdf
+	names = list();
+	names.add(ifnull(req.get("request_name"),""));
+	for each  doc in ifnull(req.get("document_ids"),list())
 	{
-		// Uploaded by hand in Zoho Sign: the reference is in the file name, e.g. ..._SYC-123456-pack-P.pdf
-		names = list();
-		names.add(ifnull(req.get("request_name"),""));
-		for each doc in ifnull(req.get("document_ids"),list())
+		names.add(ifnull(doc.get("document_name"),""));
+	}
+	for each  nm in names
+	{
+		if(deal_id == "" && nm.contains("SYC-"))
 		{
-			names.add(ifnull(doc.get("document_name"),""));
-		}
-		for each nm in names
-		{
-			if(deal_id == "" && nm.contains("SYC-"))
+			bits = nm.subString(nm.lastIndexOf("SYC-") + 4).toList("-");
+			if(bits.size() >= 3)
 			{
-				bits = nm.subString(nm.lastIndexOf("SYC-") + 4).toList("-");
-				if(bits.size() >= 3)
+				if(bits.get(0).matches("[0-9]+") && (bits.get(1) == "pack" || bits.get(1) == "cis"))
 				{
-					if(bits.get(0).matches("[0-9]+") && (bits.get(1) == "pack" || bits.get(1) == "cis"))
-					{
-						deal_id = bits.get(0);
-						kind = bits.get(1);
-						is_primary = bits.get(2).startsWith("P");
-					}
+					deal_id = bits.get(0);
+					kind = bits.get(1);
+					is_primary = bits.get(2).startsWith("P");
 				}
 			}
 		}
-		if(deal_id == "")
+	}
+	if(deal_id == "")
+	{
+		return "Not sent from the pricebook - nothing to do.";
+	}
+}
+// 2. The deal and the order data the pricebook saved on it
+deal = zoho.crm.getRecordById("Deals",deal_id.toLong());
+if(deal.get("id") == null)
+{
+	return "Deal " + deal_id + " not found in Zoho CRM.";
+}
+ddesc = ifnull(deal.get("Description"),"");
+// The deal's notes: the newest 'Pricebook order data' note, and whether this envelope was already handled
+data_src = "";
+if(ddesc.contains("SYCDATA:"))
+{
+	data_src = ddesc;
+}
+data_note_id = 0;
+already = ddesc.contains("PROCESSED:" + request_id);
+deal_notes = zoho.crm.getRelatedRecords("Notes","Deals",deal_id.toLong());
+for each  nt in deal_notes
+{
+	n_title = ifnull(nt.get("Note_Title"),"");
+	n_body = ifnull(nt.get("Note_Content"),"");
+	if(n_title.startsWith("Signed") && n_body.contains("(request " + request_id + ")"))
+	{
+		already = true;
+	}
+	if(ddesc.contains("SYCDATA:") == false && n_body.contains("SYCDATA:") && nt.get("id").toLong() > data_note_id)
+	{
+		data_src = n_body;
+		data_note_id = nt.get("id").toLong();
+	}
+}
+if(already)
+{
+	return "Already done for this envelope.";
+}
+data = Map();
+if(data_src.contains("SYCDATA:"))
+{
+	raw = data_src.subString(data_src.indexOf("SYCDATA:") + 8);
+	// keep everything up to the final closing brace (never cut at a line break: an address
+	// with line breaks is stored as \n inside the JSON)
+	if(raw.contains("}"))
+	{
+		raw = raw.subString(0,raw.lastIndexOf("}") + 1);
+	}
+	data = raw.trim().toMap();
+}
+company = ifnull(data.get("company"),"");
+if(company == "")
+{
+	company = ifnull(deal.get("Deal_Name"),"Customer");
+}
+brand = ifnull(data.get("brand"),"SY Comms");
+// Brand routing: South Wales Telecoms -> SOUTH WALES departments, billing ticket unassigned
+is_sw = brand.toLowerCase().contains("south wales") || brand.toUpperCase().startsWith("SW");
+if(is_sw)
+{
+	DEPT_PROVISIONING = DEPT_PROVISIONING_SW;
+	DEPT_BILLING = DEPT_BILLING_SW;
+	BILLING_ASSIGNEE = BILLING_ASSIGNEE_SW;
+	ACCOUNT_TYPE = ACCOUNT_TYPE_SW;
+}
+else if(brand.toLowerCase().contains("plus"))
+{
+	ACCOUNT_TYPE = ACCOUNT_TYPE_SYPLUS;
+}
+today = zoho.currentdate;
+today_txt = today.toString("dd/MM/yyyy");
+safe_co = company.replaceAll("[^A-Za-z0-9 &.-]","");
+// 3. The signed PDF and Zoho Sign's completion certificate
+label = if(kind == "cis","Contract Information Sheet","Agreement pack");
+pdf = invokeurl
+[
+	url :SIGN_BASE + "/requests/" + request_id + "/pdf"
+	type :GET
+	connection:"zohosign"
+];
+pdf.setFileName(safe_co + " - " + label + " - signed " + today.toString("dd-MM-yyyy") + ".pdf");
+cert = invokeurl
+[
+	url :SIGN_BASE + "/requests/" + request_id + "/completioncertificate"
+	type :GET
+	connection:"zohosign"
+];
+cert.setFileName(safe_co + " - " + label + " - signing certificate.pdf");
+// The Contract Information Sheet (step 1 of 2) is only filed on the deal
+if(kind != "pack")
+{
+	zoho.crm.attachFile("Deals",deal_id.toLong(),pdf);
+	zoho.crm.attachFile("Deals",deal_id.toLong(),cert);
+	nmap = Map();
+	nmap.put("Parent_Id",deal_id.toLong());
+	nmap.put("se_module","Deals");
+	nmap.put("Note_Title","Signed: " + label);
+	nmap.put("Note_Content",label + " signed in Zoho Sign on " + today_txt + " (request " + request_id + "). The signed PDF is attached to this deal.");
+	zoho.crm.createRecord("Notes",nmap);
+	zoho.crm.updateRecord("Deals",deal_id.toLong(),{"Description":ddesc + "\nPROCESSED:" + request_id});
+	return label + " filed on the deal.";
+}
+// 4. The account: the deal's own, else convert the lead, else find by name, else create
+acc_id = null;
+contact_id = null;
+acc_lookup = deal.get("Account_Name");
+if(acc_lookup != null)
+{
+	acc_id = acc_lookup.get("id");
+}
+lead_id = ifnull(data.get("lead_id"),"").toString();
+if(acc_id == null && lead_id != "")
+{
+	try
+	{
+		conv = zoho.crm.convertLead(lead_id.toLong(),{"overwrite":true,"notify_lead_owner":false,"notify_new_entity_owner":false});
+		acc_id = conv.get("Accounts");
+		contact_id = conv.get("Contacts");
+		if(acc_id != null)
 		{
-			return "Not sent from the pricebook - nothing to do.";
+			report.add("Lead converted to an account");
 		}
 	}
-	// 2. The deal and the order data the pricebook saved on it
-	deal = zoho.crm.getRecordById("Deals",deal_id.toLong());
-	if(deal.get("id") == null)
+	catch (e)
 	{
-		return "Deal " + deal_id + " not found in Zoho CRM.";
+		report.add("Lead couldn't be converted (" + e + ")");
 	}
-	ddesc = ifnull(deal.get("Description"),"");
-	// The deal's notes: the newest 'Pricebook order data' note, and whether this envelope was already handled
-	data_src = "";
-	if(ddesc.contains("SYCDATA:"))
+}
+if(acc_id == null && !company.contains("(") && !company.contains(")") && !company.contains(","))
+{
+	try
 	{
-		data_src = ddesc;
-	}
-	data_note_id = 0;
-	already = ddesc.contains("PROCESSED:" + request_id);
-	deal_notes = zoho.crm.getRelatedRecords("Notes","Deals",deal_id.toLong());
-	for each nt in deal_notes
-	{
-		n_title = ifnull(nt.get("Note_Title"),"");
-		n_body = ifnull(nt.get("Note_Content"),"");
-		if(n_title.startsWith("Signed") && n_body.contains("(request " + request_id + ")"))
+		found = zoho.crm.searchRecords("Accounts","(Account_Name:equals:" + company + ")");
+		if(found.size() > 0 && found.get(0).get("id") != null)
 		{
-			already = true;
-		}
-		if(ddesc.contains("SYCDATA:") == false && n_body.contains("SYCDATA:") && nt.get("id").toLong() > data_note_id)
-		{
-			data_src = n_body;
-			data_note_id = nt.get("id").toLong();
+			acc_id = found.get(0).get("id");
+			report.add("Matched the existing account");
 		}
 	}
-	if(already)
+	catch (e)
 	{
-		return "Already done for this envelope.";
+		info e;
 	}
-	data = Map();
-	if(data_src.contains("SYCDATA:"))
-	{
-		raw = data_src.subString(data_src.indexOf("SYCDATA:") + 8);
-		// The data is the note's last line: keep everything up to the final closing brace
-		// (never cut at "\n" - an address with line breaks is stored as \n inside the JSON)
-		if(raw.contains("}"))
-		{
-			raw = raw.subString(0,raw.lastIndexOf("}") + 1);
-		}
-		data = raw.trim().toMap();
-	}
-	company = ifnull(data.get("company"),"");
-	if(company == "")
-	{
-		company = ifnull(deal.get("Deal_Name"),"Customer");
-	}
-	brand = ifnull(data.get("brand"),"SY Comms");
-	today = zoho.currentdate;
-	today_txt = today.toString("dd/MM/yyyy");
-	safe_co = company.replaceAll("[^A-Za-z0-9 &.-]","");
-	// 3. The signed PDF and Zoho Sign's completion certificate
-	label = if(kind == "cis","Contract Information Sheet","Agreement pack");
-	pdf = invokeurl
-	[
-		url :SIGN_BASE + "/requests/" + request_id + "/pdf"
-		type :GET
-		connection:"zohosign"
-	];
-	pdf.setFileName(safe_co + " - " + label + " - signed " + today.toString("dd-MM-yyyy") + ".pdf");
-	cert = invokeurl
-	[
-		url :SIGN_BASE + "/requests/" + request_id + "/completioncertificate"
-		type :GET
-		connection:"zohosign"
-	];
-	cert.setFileName(safe_co + " - " + label + " - signing certificate.pdf");
-	// The Contract Information Sheet (step 1 of 2) is only filed on the deal
-	if(kind != "pack")
-	{
-		zoho.crm.attachFile("Deals",deal_id.toLong(),pdf);
-		zoho.crm.attachFile("Deals",deal_id.toLong(),cert);
-		nmap = Map();
-		nmap.put("Parent_Id",deal_id.toLong());
-		nmap.put("se_module","Deals");
-		nmap.put("Note_Title","Signed: " + label);
-		nmap.put("Note_Content",label + " signed in Zoho Sign on " + today_txt + " (request " + request_id + "). The signed PDF is attached to this deal.");
-		zoho.crm.createRecord("Notes",nmap);
-		zoho.crm.updateRecord("Deals",deal_id.toLong(),{"Description":ddesc + "\nPROCESSED:" + request_id});
-		return label + " filed on the deal.";
-	}
-	// 4. The account: the deal's own, else convert the lead, else find by name, else create
-	acc_id = null;
-	contact_id = null;
-	acc_lookup = deal.get("Account_Name");
-	if(acc_lookup != null)
-	{
-		acc_id = acc_lookup.get("id");
-	}
-	lead_id = ifnull(data.get("lead_id"),"").toString();
-	if(acc_id == null && lead_id != "")
-	{
-		try
-		{
-			conv = zoho.crm.convertLead(lead_id.toLong(),{"overwrite":true,"notify_lead_owner":false,"notify_new_entity_owner":false});
-			acc_id = conv.get("Accounts");
-			contact_id = conv.get("Contacts");
-			if(acc_id != null)
-			{
-				report.add("Lead converted to an account");
-			}
-		}
-		catch (e)
-		{
-			report.add("Lead couldn't be converted (" + e + ")");
-		}
-	}
-	if(acc_id == null && !company.contains("(") && !company.contains(")") && !company.contains(","))
-	{
-		try
-		{
-			found = zoho.crm.searchRecords("Accounts","(Account_Name:equals:" + company + ")");
-			if(found.size() > 0 && found.get(0).get("id") != null)
-			{
-				acc_id = found.get(0).get("id");
-				report.add("Matched the existing account");
-			}
-		}
-		catch (e)
-		{
-			info e;
-		}
-	}
-	if(acc_id == null)
-	{
-		amap = Map();
-		amap.put("Account_Name",company);
-		amap.put("Phone",ifnull(data.get("phone"),""));
-		amap.put("Billing_Street",ifnull(data.get("address"),""));
-		newacc = zoho.crm.createRecord("Accounts",amap);
-		acc_id = newacc.get("id");
-		if(acc_id == null)
-		{
-			return "Couldn't create the account: " + newacc.toString();
-		}
-		report.add("Account created");
-	}
-	// 5. The contact (the signatory)
-	email = ifnull(data.get("email"),"");
-	if(contact_id == null && email != "")
-	{
-		try
-		{
-			cfound = zoho.crm.searchRecords("Contacts","(Email:equals:" + email + ")");
-			if(cfound.size() > 0 && cfound.get(0).get("id") != null)
-			{
-				contact_id = cfound.get(0).get("id");
-			}
-		}
-		catch (e)
-		{
-			info e;
-		}
-	}
-	if(contact_id == null)
-	{
-		cmap = Map();
-		cmap.put("First_Name",ifnull(data.get("first_name"),""));
-		cmap.put("Last_Name",ifnull(data.get("last_name"),company));
-		cmap.put("Email",email);
-		cmap.put("Phone",ifnull(data.get("phone"),""));
-		cmap.put("Title",ifnull(data.get("position"),""));
-		cmap.put("Account_Name",acc_id);
-		newc = zoho.crm.createRecord("Contacts",cmap);
-		contact_id = newc.get("id");
-		if(contact_id != null)
-		{
-			report.add("Contact created");
-		}
-	}
-	// 6. Deal won, account marked as a customer
-	dmap = Map();
-	dmap.put("Stage",WON_STAGE);
-	dmap.put("Account_Name",acc_id);
-	if(contact_id != null)
-	{
-		dmap.put("Contact_Name",contact_id);
-	}
-	dmap.put("Closing_Date",today.toString("yyyy-MM-dd"));
-	zoho.crm.updateRecord("Deals",deal_id.toLong(),dmap);
+}
+if(acc_id == null)
+{
+	amap = Map();
+	amap.put("Account_Name",company);
+	amap.put("Phone",ifnull(data.get("phone"),""));
+	amap.put("Billing_Street",ifnull(data.get("address"),""));
 	if(ACCOUNT_TYPE != "")
 	{
-		zoho.crm.updateRecord("Accounts",acc_id.toLong(),{"Account_Type":ACCOUNT_TYPE});
+		amap.put("Account_Type",ACCOUNT_TYPE);
 	}
-	// 7. The Legal Contract, with the signed documents attached
-	term = 0;
-	if(data.get("term_months") != null)
+	newacc = zoho.crm.createRecord("Accounts",amap);
+	acc_id = newacc.get("id");
+	if(acc_id == null)
 	{
-		term = data.get("term_months").toLong();
+		return "Couldn't create the account: " + newacc.toString();
 	}
-	monthly = 0.0;
-	if(data.get("monthly") != null)
+	report.add("Account created");
+}
+// 5. The contact (the signatory)
+email = ifnull(data.get("email"),"");
+if(contact_id == null && email != "")
+{
+	try
 	{
-		monthly = data.get("monthly").toDecimal();
-	}
-	lmap = Map();
-	lmap.put(F_NAME,company + " - " + brand + " agreement signed " + today_txt);
-	if(F_ACCOUNT != "")
-	{
-		lmap.put(F_ACCOUNT,acc_id);
-	}
-	if(F_TYPE != "" && TYPE_VALUE != "")
-	{
-		lmap.put(F_TYPE,TYPE_VALUE);
-	}
-	if(F_AMOUNT != "")
-	{
-		lmap.put(F_AMOUNT,monthly);
-	}
-	if(F_PERIOD != "" && PERIOD_VALUE != "")
-	{
-		lmap.put(F_PERIOD,PERIOD_VALUE);
-	}
-	if(F_START != "")
-	{
-		lmap.put(F_START,today.toString("yyyy-MM-dd"));
-	}
-	if(F_END != "" && term > 0)
-	{
-		lmap.put(F_END,today.addMonth(term).toString("yyyy-MM-dd"));
-	}
-	con = zoho.crm.createRecord(CONTRACT_MODULE,lmap);
-	con_id = con.get("id");
-	if(con_id != null)
-	{
-		zoho.crm.attachFile(CONTRACT_MODULE,con_id.toLong(),pdf);
-		zoho.crm.attachFile(CONTRACT_MODULE,con_id.toLong(),cert);
-		report.add("Legal Contract created with the signed documents");
-	}
-	else
-	{
-		report.add("Legal Contract NOT created: " + con.toString());
-	}
-	zoho.crm.attachFile("Deals",deal_id.toLong(),pdf);
-	// 8. Onboarding tickets in Zoho Desk (main agreement only)
-	if(is_primary)
-	{
-		hardware = ifnull(data.get("hardware"),list());
-		broadband = ifnull(data.get("broadband"),list());
-		ports = ifnull(data.get("ports"),list());
-		mlines = ifnull(data.get("monthly_lines"),list());
-		others = ifnull(data.get("other_products"),list());
-		bnotes = ifnull(data.get("billing_notes"),list());
-		who = (ifnull(data.get("first_name"),"") + " " + ifnull(data.get("last_name"),"")).trim();
-		head = "<b>" + company + "</b> signed their " + brand + " paperwork on " + today_txt + ".<br>";
-		head = head + "Contact: " + who + " " + ifnull(data.get("position"),"") + " | " + email + " | " + ifnull(data.get("phone"),"") + "<br>";
-		head = head + "Site address: " + ifnull(data.get("address"),"").replaceAll("\n",", ") + "<br>";
-		head = head + "Consultant: " + ifnull(data.get("consultant"),"") + "<br>";
-		try
+		cfound = zoho.crm.searchRecords("Contacts","(Email:equals:" + email + ")");
+		if(cfound.size() > 0 && cfound.get(0).get("id") != null)
 		{
-			orgs = invokeurl
+			contact_id = cfound.get(0).get("id");
+		}
+	}
+	catch (e)
+	{
+		info e;
+	}
+}
+if(contact_id == null)
+{
+	cmap = Map();
+	cmap.put("First_Name",ifnull(data.get("first_name"),""));
+	cmap.put("Last_Name",ifnull(data.get("last_name"),company));
+	cmap.put("Email",email);
+	cmap.put("Phone",ifnull(data.get("phone"),""));
+	cmap.put("Title",ifnull(data.get("position"),""));
+	cmap.put("Account_Name",acc_id);
+	newc = zoho.crm.createRecord("Contacts",cmap);
+	contact_id = newc.get("id");
+	if(contact_id != null)
+	{
+		report.add("Contact created");
+	}
+}
+// 6. Deal won, account marked as a customer of the right brand
+dmap = Map();
+dmap.put("Stage",WON_STAGE);
+dmap.put("Account_Name",acc_id);
+if(contact_id != null)
+{
+	dmap.put("Contact_Name",contact_id);
+}
+dmap.put("Closing_Date",today.toString("yyyy-MM-dd"));
+zoho.crm.updateRecord("Deals",deal_id.toLong(),dmap);
+if(ACCOUNT_TYPE != "")
+{
+	zoho.crm.updateRecord("Accounts",acc_id.toLong(),{"Account_Type":ACCOUNT_TYPE});
+	report.add("Account Type set to " + ACCOUNT_TYPE);
+}
+// 7. The Legal Contract, with the signed documents attached
+term = 0;
+if(data.get("term_months") != null)
+{
+	term = data.get("term_months").toLong();
+}
+monthly = 0.0;
+if(data.get("monthly") != null)
+{
+	monthly = data.get("monthly").toDecimal();
+}
+lmap = Map();
+lmap.put(F_NAME,company + " - " + brand + " agreement signed " + today_txt);
+if(F_ACCOUNT != "")
+{
+	lmap.put(F_ACCOUNT,acc_id);
+}
+if(F_TYPE != "" && TYPE_VALUE != "")
+{
+	lmap.put(F_TYPE,TYPE_VALUE);
+}
+if(F_AMOUNT != "")
+{
+	lmap.put(F_AMOUNT,monthly);
+}
+if(F_PERIOD != "" && PERIOD_VALUE != "")
+{
+	lmap.put(F_PERIOD,PERIOD_VALUE);
+}
+if(F_START != "")
+{
+	lmap.put(F_START,today.toString("yyyy-MM-dd"));
+}
+if(F_END != "" && term > 0)
+{
+	lmap.put(F_END,today.addMonth(term).toString("yyyy-MM-dd"));
+}
+con = zoho.crm.createRecord(CONTRACT_MODULE,lmap);
+con_id = con.get("id");
+if(con_id != null)
+{
+	zoho.crm.attachFile(CONTRACT_MODULE,con_id.toLong(),pdf);
+	zoho.crm.attachFile(CONTRACT_MODULE,con_id.toLong(),cert);
+	report.add("Legal Contract created with the signed documents");
+}
+else
+{
+	report.add("Legal Contract NOT created: " + con.toString());
+}
+zoho.crm.attachFile("Deals",deal_id.toLong(),pdf);
+// 8. Onboarding tickets in Zoho Desk (main agreement only)
+if(is_primary)
+{
+	hardware = ifnull(data.get("hardware"),list());
+	broadband = ifnull(data.get("broadband"),list());
+	ports = ifnull(data.get("ports"),list());
+	mlines = ifnull(data.get("monthly_lines"),list());
+	others = ifnull(data.get("other_products"),list());
+	bnotes = ifnull(data.get("billing_notes"),list());
+	who = (ifnull(data.get("first_name"),"") + " " + ifnull(data.get("last_name"),"")).trim();
+	head = "<b>" + company + "</b> signed their " + brand + " paperwork on " + today_txt + ".<br>";
+	head = head + "Contact: " + who + " " + ifnull(data.get("position"),"") + " | " + email + " | " + ifnull(data.get("phone"),"") + "<br>";
+	head = head + "Site address: " + ifnull(data.get("address"),"").replaceAll("\n",", ") + "<br>";
+	head = head + "Consultant: " + ifnull(data.get("consultant"),"") + "<br>";
+	try
+	{
+		orgs = invokeurl
+		[
+			url :DESK_BASE + "/organizations"
+			type :GET
+			connection:"zohodesk"
+		];
+		org_id = orgs.get("data").get(0).get("id").toString();
+		hdr = Map();
+		hdr.put("orgId",org_id);
+		hdr.put("Content-Type","application/json");
+		depts = invokeurl
+		[
+			url :DESK_BASE + "/departments?limit=100"
+			type :GET
+			headers:hdr
+			connection:"zohodesk"
+		];
+		prov_id = "";
+		bill_id = "";
+		for each  dep in depts.get("data")
+		{
+			dname = ifnull(dep.get("name"),"").trim().toLowerCase();
+			if(dname == DEPT_PROVISIONING.trim().toLowerCase())
+			{
+				prov_id = dep.get("id").toString();
+			}
+			if(dname == DEPT_BILLING.trim().toLowerCase())
+			{
+				bill_id = dep.get("id").toString();
+			}
+		}
+		tcontact = Map();
+		tcontact.put("lastName",ifnull(data.get("last_name"),company));
+		tcontact.put("firstName",ifnull(data.get("first_name"),""));
+		if(email != "")
+		{
+			tcontact.put("email",email);
+		}
+		// Broadband & provisioning: kit, broadband, number port
+		if(hardware.size() > 0 || broadband.size() > 0 || ports.size() > 0 || others.size() > 0)
+		{
+			body = head + "<br>";
+			if(hardware.size() > 0)
+			{
+				body = body + "<b>Kit to order</b><br>";
+				for each  h in hardware
+				{
+					body = body + "- " + h + "<br>";
+				}
+			}
+			else
+			{
+				body = body + "<b>No hardware</b> (softphone / licences only)<br>";
+			}
+			if(broadband.size() > 0)
+			{
+				body = body + "<br><b>Broadband to order</b><br>";
+				for each  b in broadband
+				{
+					body = body + "- " + b + "<br>";
+				}
+			}
+			if(ports.size() > 0)
+			{
+				body = body + "<br><b>Numbers to port</b>";
+				if(ifnull(data.get("port_provider"),"") != "")
+				{
+					body = body + " (currently with " + data.get("port_provider") + ")";
+				}
+				body = body + "<br>";
+				for each  n in ports
+				{
+					body = body + "- " + n + "<br>";
+				}
+			}
+			if(others.size() > 0)
+			{
+				body = body + "<br><b>Other products to organise (Call Scope / SteadyTemp)</b><br>";
+				for each  op in others
+				{
+					body = body + "- " + op + "<br>";
+				}
+			}
+			users_txt = "";
+			if(data.get("users") != null)
+			{
+				users_txt = data.get("users").toString();
+			}
+			body = body + "<br>Users: " + users_txt + "<br>Signed paperwork (incl. Direct Debit) is on the account under Legal Contracts.";
+			if(prov_id != "")
+			{
+				t1 = Map();
+				t1.put("subject","NEW " + brand.toUpperCase() + " CUSTOMER! - " + company);
+				t1.put("departmentId",prov_id);
+				t1.put("description",body);
+				t1.put("priority","Medium");
+				t1.put("contact",tcontact);
+				r1 = invokeurl
+				[
+					url :DESK_BASE + "/tickets"
+					type :POST
+					parameters:t1.toString()
+					headers:hdr
+					connection:"zohodesk"
+				];
+				report.add("Provisioning ticket (" + DEPT_PROVISIONING + "): " + ifnull(r1.get("ticketNumber"),r1.toString()));
+			}
+			else
+			{
+				report.add("Desk department '" + DEPT_PROVISIONING + "' not found");
+			}
+		}
+		// Billing: add to the next bill run
+		body2 = head + "<br><b>Please add to the next bill run</b><br>";
+		body2 = body2 + "Contract start: " + today_txt + " | Term: " + term + " months | " + ifnull(data.get("payment"),"") + "<br>";
+		body2 = body2 + "Monthly total: GBP " + monthly + " + VAT";
+		if(data.get("upfront") != null && data.get("upfront").toDecimal() > 0)
+		{
+			body2 = body2 + " | Upfront: GBP " + data.get("upfront") + " + VAT";
+		}
+		body2 = body2 + "<br>Billing email: " + ifnull(data.get("billing_email"),"") + "<br><br>";
+		for each  m in mlines
+		{
+			if(m.startsWith("  "))
+			{
+				body2 = body2 + "&nbsp;&nbsp;&nbsp;&nbsp;" + m.trim() + "<br>";
+			}
+			else
+			{
+				body2 = body2 + "- " + m + "<br>";
+			}
+		}
+		if(bnotes.size() > 0)
+		{
+			body2 = body2 + "<br><b>Also for billing</b><br>";
+			for each  bn in bnotes
+			{
+				if(bn.startsWith("  "))
+				{
+					body2 = body2 + "&nbsp;&nbsp;&nbsp;&nbsp;" + bn.trim() + "<br>";
+				}
+				else
+				{
+					body2 = body2 + "- " + bn + "<br>";
+				}
+			}
+		}
+		if(bill_id != "")
+		{
+			t2 = Map();
+			t2.put("subject","Add to next bill run - " + company);
+			t2.put("departmentId",bill_id);
+			t2.put("description",body2);
+			t2.put("priority","Medium");
+			t2.put("contact",tcontact);
+			// assign it to the billing agent (looked up by name in Zoho Desk)
+			bill_agent = "";
+			if(BILLING_ASSIGNEE != "")
+			{
+				agents = invokeurl
+				[
+					url :DESK_BASE + "/agents?limit=200"
+					type :GET
+					headers:hdr
+					connection:"zohodesk"
+				];
+				for each  ag in ifnull(agents.get("data"),list())
+				{
+					ag_name = ifnull(ag.get("name"),"").trim().toLowerCase();
+					if(bill_agent == "" && (ag_name == BILLING_ASSIGNEE.trim().toLowerCase() || ifnull(ag.get("emailId"),"").toLowerCase() == BILLING_ASSIGNEE.trim().toLowerCase()))
+					{
+						bill_agent = ag.get("id").toString();
+					}
+				}
+				if(bill_agent != "")
+				{
+					t2.put("assigneeId",bill_agent);
+				}
+				else
+				{
+					report.add("Desk agent '" + BILLING_ASSIGNEE + "' not found - billing ticket left unassigned");
+				}
+			}
+			r2 = invokeurl
 			[
-				url :DESK_BASE + "/organizations"
-				type :GET
-				connection:"zohodesk"
-			];
-			org_id = orgs.get("data").get(0).get("id").toString();
-			hdr = Map();
-			hdr.put("orgId",org_id);
-			hdr.put("Content-Type","application/json");
-			depts = invokeurl
-			[
-				url :DESK_BASE + "/departments?limit=100"
-				type :GET
+				url :DESK_BASE + "/tickets"
+				type :POST
+				parameters:t2.toString()
 				headers:hdr
 				connection:"zohodesk"
 			];
-			prov_id = "";
-			bill_id = "";
-			for each dep in depts.get("data")
+			if(r2.get("id") == null && bill_agent != "")
 			{
-				dname = ifnull(dep.get("name"),"").trim().toLowerCase();
-				if(dname == DEPT_PROVISIONING.trim().toLowerCase())
-				{
-					prov_id = dep.get("id").toString();
-				}
-				if(dname == DEPT_BILLING.trim().toLowerCase())
-				{
-					bill_id = dep.get("id").toString();
-				}
-			}
-			tcontact = Map();
-			tcontact.put("lastName",ifnull(data.get("last_name"),company));
-			tcontact.put("firstName",ifnull(data.get("first_name"),""));
-			if(email != "")
-			{
-				tcontact.put("email",email);
-			}
-			// Broadband & provisioning: kit, broadband, number port
-			if(hardware.size() > 0 || broadband.size() > 0 || ports.size() > 0 || others.size() > 0)
-			{
-				body = head + "<br>";
-				if(hardware.size() > 0)
-				{
-					body = body + "<b>Kit to order</b><br>";
-					for each h in hardware
-					{
-						body = body + "- " + h + "<br>";
-					}
-				}
-				else
-				{
-					body = body + "<b>No hardware</b> (softphone / licences only)<br>";
-				}
-				if(broadband.size() > 0)
-				{
-					body = body + "<br><b>Broadband to order</b><br>";
-					for each b in broadband
-					{
-						body = body + "- " + b + "<br>";
-					}
-				}
-				if(ports.size() > 0)
-				{
-					body = body + "<br><b>Numbers to port</b>";
-					if(ifnull(data.get("port_provider"),"") != "")
-					{
-						body = body + " (currently with " + data.get("port_provider") + ")";
-					}
-					body = body + "<br>";
-					for each n in ports
-					{
-						body = body + "- " + n + "<br>";
-					}
-				}
-				if(others.size() > 0)
-				{
-					body = body + "<br><b>Other products to organise (Call Scope / SteadyTemp)</b><br>";
-					for each op in others
-					{
-						body = body + "- " + op + "<br>";
-					}
-				}
-				users_txt = "";
-				if(data.get("users") != null)
-				{
-					users_txt = data.get("users").toString();
-				}
-				body = body + "<br>Users: " + users_txt + "<br>Signed paperwork (incl. Direct Debit) is on the account under Legal Contracts.";
-				if(prov_id != "")
-				{
-					t1 = Map();
-					t1.put("subject","NEW " + brand.toUpperCase() + " CUSTOMER! - " + company);
-					t1.put("departmentId",prov_id);
-					t1.put("description",body);
-					t1.put("priority","Medium");
-					t1.put("contact",tcontact);
-					r1 = invokeurl
-					[
-						url :DESK_BASE + "/tickets"
-						type :POST
-						parameters:t1.toString()
-						headers:hdr
-						connection:"zohodesk"
-					];
-					report.add("Provisioning ticket: " + ifnull(r1.get("ticketNumber"),r1.toString()));
-				}
-				else
-				{
-					report.add("Desk department '" + DEPT_PROVISIONING + "' not found");
-				}
-			}
-			// Billing: add to the next bill run
-			body2 = head + "<br><b>Please add to the next bill run</b><br>";
-			body2 = body2 + "Contract start: " + today_txt + " | Term: " + term + " months | " + ifnull(data.get("payment"),"") + "<br>";
-			body2 = body2 + "Monthly total: GBP " + monthly + " + VAT";
-			if(data.get("upfront") != null && data.get("upfront").toDecimal() > 0)
-			{
-				body2 = body2 + " | Upfront: GBP " + data.get("upfront") + " + VAT";
-			}
-			body2 = body2 + "<br>Billing email: " + ifnull(data.get("billing_email"),"") + "<br><br>";
-			for each m in mlines
-			{
-				if(m.startsWith("  "))
-				{
-					body2 = body2 + "&nbsp;&nbsp;&nbsp;&nbsp;" + m.trim() + "<br>";
-				}
-				else
-				{
-					body2 = body2 + "- " + m + "<br>";
-				}
-			}
-			if(bnotes.size() > 0)
-			{
-				body2 = body2 + "<br><b>Also for billing</b><br>";
-				for each bn in bnotes
-				{
-					if(bn.startsWith("  "))
-					{
-						body2 = body2 + "&nbsp;&nbsp;&nbsp;&nbsp;" + bn.trim() + "<br>";
-					}
-					else
-					{
-						body2 = body2 + "- " + bn + "<br>";
-					}
-				}
-			}
-			if(bill_id != "")
-			{
-				t2 = Map();
-				t2.put("subject","Add to next bill run - " + company);
-				t2.put("departmentId",bill_id);
-				t2.put("description",body2);
-				t2.put("priority","Medium");
-				t2.put("contact",tcontact);
-				// assign it to the billing agent (looked up by name in Zoho Desk)
-				bill_agent = "";
-				if(BILLING_ASSIGNEE != "")
-				{
-					agents = invokeurl
-					[
-						url :DESK_BASE + "/agents?limit=200"
-						type :GET
-						headers:hdr
-						connection:"zohodesk"
-					];
-					for each ag in ifnull(agents.get("data"),list())
-					{
-						ag_name = ifnull(ag.get("name"),"").trim().toLowerCase();
-						if(bill_agent == "" && (ag_name == BILLING_ASSIGNEE.trim().toLowerCase() || ifnull(ag.get("emailId"),"").toLowerCase() == BILLING_ASSIGNEE.trim().toLowerCase()))
-						{
-							bill_agent = ag.get("id").toString();
-						}
-					}
-					if(bill_agent != "")
-					{
-						t2.put("assigneeId",bill_agent);
-					}
-					else
-					{
-						report.add("Desk agent '" + BILLING_ASSIGNEE + "' not found - billing ticket left unassigned");
-					}
-				}
+				// Desk refused the assignment (e.g. agent not in that department) - create it unassigned instead
+				t2.remove("assigneeId");
 				r2 = invokeurl
 				[
 					url :DESK_BASE + "/tickets"
@@ -2624,41 +2660,111 @@ ZOHO_SIGNED_FN = r'''string standalone.__FN__(String request_id)
 					headers:hdr
 					connection:"zohodesk"
 				];
-				if(r2.get("id") == null && bill_agent != "")
-				{
-					// Desk refused the assignment (e.g. agent not in that department) - create it unassigned instead
-					t2.remove("assigneeId");
-					r2 = invokeurl
-					[
-						url :DESK_BASE + "/tickets"
-						type :POST
-						parameters:t2.toString()
-						headers:hdr
-						connection:"zohodesk"
-					];
-					report.add("Couldn't assign the billing ticket to " + BILLING_ASSIGNEE);
-				}
-				report.add("Billing ticket: " + ifnull(r2.get("ticketNumber"),r2.toString()));
+				report.add("Couldn't assign the billing ticket to " + BILLING_ASSIGNEE);
 			}
-			else
-			{
-				report.add("Desk department '" + DEPT_BILLING + "' not found");
-			}
+			report.add("Billing ticket (" + DEPT_BILLING + "): " + ifnull(r2.get("ticketNumber"),r2.toString()));
 		}
-		catch (e)
+		else
 		{
-			report.add("Desk tickets failed: " + e);
+			report.add("Desk department '" + DEPT_BILLING + "' not found");
 		}
 	}
-	// 9. A note on the deal saying what happened, and mark this envelope as done
-	nmap = Map();
-	nmap.put("Parent_Id",deal_id.toLong());
-	nmap.put("se_module","Deals");
-	nmap.put("Note_Title","Signed paperwork processed");
-	nmap.put("Note_Content","Signed in Zoho Sign on " + today_txt + " (request " + request_id + ").\n" + report.toString("\n"));
-	zoho.crm.createRecord("Notes",nmap);
-	zoho.crm.updateRecord("Deals",deal_id.toLong(),{"Description":ddesc + "\nPROCESSED:" + request_id});
-	return report.toString(" | ");
+	catch (e)
+	{
+		report.add("Desk tickets failed: " + e);
+	}
+}
+// 8b. Welcome pack email to the customer (main agreement only)
+//     SY Comms / SY Plus -> SY welcome pack from support@sycomms.co.uk
+//     South Wales Telecoms -> SW welcome pack from support@southwalestelecoms.co.uk
+if(is_primary)
+{
+	try
+	{
+		wp_is_sw = is_sw;
+		wp_template = if(wp_is_sw,"717821000025637081","717821000025637076");
+		wp_subject = if(wp_is_sw,"Welcome to South Wales Telecoms – here’s what happens next","Welcome to SY Comms – here’s what happens next");
+		wp_to = ifnull(data.get("email"),"").trim();
+		wp_name = (ifnull(data.get("first_name"),"") + " " + ifnull(data.get("last_name"),"")).trim();
+		if(wp_name == "")
+		{
+			wp_name = company;
+		}
+		if(wp_to.contains("@") && acc_id != null)
+		{
+			wp_senders = list();
+			if(wp_is_sw)
+			{
+				sw_from = Map();
+				sw_from.put("user_name","South Wales Telecoms Support");
+				sw_from.put("email","support@southwalestelecoms.co.uk");
+				wp_senders.add(sw_from);
+			}
+			sy_from = Map();
+			sy_from.put("user_name","Support");
+			sy_from.put("email","support@sycomms.co.uk");
+			wp_senders.add(sy_from);
+			wp_sent = false;
+			for each  wp_from in wp_senders
+			{
+				if(!wp_sent)
+				{
+					wp_mail = Map();
+					wp_mail.put("from",wp_from);
+					wp_toMap = Map();
+					wp_toMap.put("user_name",wp_name);
+					wp_toMap.put("email",wp_to);
+					wp_toList = list();
+					wp_toList.add(wp_toMap);
+					wp_mail.put("to",wp_toList);
+					wp_mail.put("org_email",true);
+					wp_mail.put("mail_format","html");
+					wp_mail.put("subject",wp_subject);
+					wp_tpl = Map();
+					wp_tpl.put("id",wp_template);
+					wp_mail.put("template",wp_tpl);
+					wp_dataList = list();
+					wp_dataList.add(wp_mail);
+					wp_body = Map();
+					wp_body.put("data",wp_dataList);
+					wp_resp = invokeurl
+					[
+						url :"https://www.zohoapis.eu/crm/v8/Accounts/" + acc_id + "/actions/send_mail"
+						type :POST
+						parameters:wp_body.toString()
+						connection:"crm_oauth"
+					];
+					if(wp_resp.toString().contains("SUCCESS"))
+					{
+						wp_sent = true;
+						report.add("Welcome pack (" + if(wp_is_sw,"South Wales Telecoms","SY Comms") + ") emailed to " + wp_to + " from " + wp_from.get("email"));
+					}
+					else
+					{
+						report.add("Welcome pack send from " + wp_from.get("email") + " failed: " + wp_resp.toString());
+					}
+				}
+			}
+		}
+		else
+		{
+			report.add("Welcome pack NOT sent - no customer email on the paperwork");
+		}
+	}
+	catch (e)
+	{
+		report.add("Welcome pack failed: " + e);
+	}
+}
+// 9. A note on the deal saying what happened, and mark this envelope as done
+nmap = Map();
+nmap.put("Parent_Id",deal_id.toLong());
+nmap.put("se_module","Deals");
+nmap.put("Note_Title","Signed paperwork processed");
+nmap.put("Note_Content","Signed in Zoho Sign on " + today_txt + " (request " + request_id + ").\n" + report.toString("\n"));
+zoho.crm.createRecord("Notes",nmap);
+zoho.crm.updateRecord("Deals",deal_id.toLong(),{"Description":ddesc + "\nPROCESSED:" + request_id});
+return report.toString(" | ");
 }
 '''
 
@@ -2677,8 +2783,9 @@ ZOHO_FLOW_FN = r'''void syc_signed_paperwork_to_crm(string request_id)
 ZOHO_AUTO_DEFAULTS = {
     "FN": "syc_signed_paperwork", "CONTRACT_MODULE": "Contracts", "F_ACCOUNT": "", "F_NAME": "Name",
     "F_TYPE": "Type", "TYPE_VALUE": "Network Services Agreement", "F_AMOUNT": "Amount", "F_PERIOD": "Billing_Period",
-    "PERIOD_VALUE": "Monthly", "F_START": "", "F_END": "End_Date", "WON_STAGE": "Closed Won", "ACCOUNT_TYPE": "Customer",
-    "DEPT_PROV": "SYC - Broadband and Provisioning", "DEPT_BILL": "SYC - Billing Invoice Queries", "BILL_AGENT": "Rebecca Bradford",
+    "PERIOD_VALUE": "Monthly", "F_START": "", "F_END": "End_Date", "WON_STAGE": "Closed Won", "ACCOUNT_TYPE": "SYC Customer",
+    "DEPT_PROV": "SYC - Broadband and Provisioning", "DEPT_BILL": "SYC - Billing Invoice Queries", "BILL_AGENT": "Rebecca Bradford", "ACCOUNT_TYPE_SYPLUS": "SY Plus Customer", "ACCOUNT_TYPE_SW": "South Wales Comms",
+    "DEPT_PROV_SW": "SOUTH WALES PROVISIONING", "DEPT_BILL_SW": "SOUTH WALES BILLING", "BILL_AGENT_SW": "",
 }
 
 def zoho_build_signed_fn(cfg, dc="eu"):
