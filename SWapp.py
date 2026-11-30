@@ -2391,6 +2391,21 @@ if(ACCOUNT_TYPE != "")
 	zoho.crm.updateRecord("Accounts",acc_id.toLong(),{"Account_Type":ACCOUNT_TYPE});
 	report.add("Account Type set to " + ACCOUNT_TYPE);
 }
+// 6b. Main Destination Email (the broadband live / porting emails go to it) - fill it in when blank
+dest_email = email.trim();
+if(!dest_email.contains("@"))
+{
+	dest_email = ifnull(data.get("billing_email"),"").trim();
+}
+if(dest_email.contains("@"))
+{
+	acc_rec = zoho.crm.getRecordById("Accounts",acc_id.toLong());
+	if(ifnull(acc_rec.get("Email_to_send_message"),"").trim() == "")
+	{
+		zoho.crm.updateRecord("Accounts",acc_id.toLong(),{"Email_to_send_message":dest_email});
+		report.add("Main Destination Email set to " + dest_email);
+	}
+}
 // 7. The Legal Contract, with the signed documents attached
 term = 0;
 if(data.get("term_months") != null)
