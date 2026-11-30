@@ -301,9 +301,76 @@ hr{border-color:var(--border)!important}
 .cv-total-note{color:var(--muted);font-size:.8rem;margin-top:.3rem}
 .cv-include-item{font-size:.85rem;padding:.25rem 0;color:var(--text)}
 @media (max-width:900px){.pe-hero{align-items:flex-start}.pe-stepper{flex-wrap:wrap;border-radius:16px}}
+label[data-baseweb="checkbox"]:has(input[aria-checked="true"]) > div:first-child{background:var(--accent)!important}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 """
-render_html("<style>" + _APP_CSS.replace("__A1__", _UI_BRAND["ui_accent"])
+# ─── Light / dark mode switch (top of the left panel; remembered in the web address so a refresh keeps it) ───
+_APP_CSS_FORCE = """
+.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{color:var(--text)!important}
+[data-testid="stBottom"] > div{background:transparent!important}
+[data-testid="stHeader"] *,[data-testid="stToolbar"] *{color:var(--text)!important}
+.stApp p,.stApp li,.stApp label,.stApp h1,.stApp h2,.stApp h3,.stApp h4,.stApp h5,.stApp h6,.stApp summary,.stApp span,.stApp td,.stApp th,.stApp strong,.stApp em,.stApp div[data-testid="stMarkdownContainer"],.stApp [data-testid="stMetricValue"],.stApp [data-testid="stMetricLabel"]{color:var(--text)}
+[data-testid="stCaptionContainer"],[data-testid="stCaptionContainer"] *,[data-testid="stWidgetLabel"] p{color:var(--muted)!important}
+[data-testid="stSidebar"] h3{color:var(--accent-2)!important}
+input,textarea,[data-baseweb="select"] *,[data-baseweb="input"] input,[data-testid="stNumberInput"] input{color:var(--text)!important;-webkit-text-fill-color:var(--text)!important;caret-color:var(--text)}
+input::placeholder,textarea::placeholder{color:var(--faint)!important;-webkit-text-fill-color:var(--faint)!important}
+[data-baseweb="popover"],[data-baseweb="popover"] > div,[data-baseweb="menu"],[data-baseweb="menu"] ul,ul[role="listbox"],[data-baseweb="calendar"]{background:var(--surface)!important;color:var(--text)!important}
+[data-baseweb="popover"] li,[data-baseweb="menu"] li,ul[role="listbox"] li,[role="option"]{background:var(--surface)!important;color:var(--text)!important}
+[role="option"]:hover,[data-baseweb="menu"] li:hover,ul[role="listbox"] li:hover,[role="option"][aria-selected="true"]{background:var(--surface-3)!important}
+.stButton button p,.stDownloadButton button p,.stLinkButton a p{color:var(--text)!important}
+.stButton button:disabled,.stDownloadButton button:disabled{opacity:.55}
+[data-testid="stTabs"] [role="tab"][aria-selected="true"],[data-baseweb="tab"][aria-selected="true"]{color:var(--text)!important}
+[data-testid="stTabs"] [role="tab"] p{color:inherit!important}
+[data-testid="stExpander"] summary,[data-testid="stExpander"] summary *{color:var(--text)!important}
+.pe-chip,.pe-kpi,.pe-prod-name,.metric-card,.cv-hw-card,.pe-sum-row .v,.line-item-price{color:var(--text)}
+.pe-chip.accent,.pe-prod-qty,.cv-hw-qty{color:var(--accent-2)!important}
+.stButton button[kind="primary"] p,[data-testid="stBaseButton-primary"] p,.stFormSubmitButton button p,[data-testid="stBaseLinkButton-primary"] p{color:#0A0E1A!important}
+[data-testid="stAlert"] *{color:inherit}
+"""
+_APP_CSS_LIGHT = """
+:root{color-scheme:light;--bg:#F3F6FB;--surface:#FFFFFF;--surface-2:#F1F5FB;--surface-3:#E4EBF7;--border:rgba(15,23,42,.13);--border-strong:rgba(15,23,42,.24);--text:#0F172A;--muted:#475569;--faint:#64748B;--good:#047857;--warn:#B45309;--risk:#C2410C;--bad:#B91C1C}
+.stApp{background:radial-gradient(1200px 500px at 85% -10%,rgba(__RGB__,.10),transparent 60%),radial-gradient(900px 500px at 10% -20%,rgba(__RGB__,.07),transparent 60%),var(--bg)!important}
+[data-testid="stSidebar"]{background:linear-gradient(180deg,#FFFFFF 0%,#EEF3FA 100%)!important}
+.st-key-card-login,.st-key-card-hardware,.st-key-card-quote,.st-key-card-summary,.st-key-card-summary-cs,.st-key-card-summary-ac{background:#FFFFFF!important;box-shadow:0 8px 24px -16px rgba(15,23,42,.35)}
+[data-baseweb="input"],[data-baseweb="select"]>div,[data-baseweb="textarea"],[data-testid="stTextInputRootElement"],[data-testid="stNumberInputContainer"],[data-testid="stTextAreaRootElement"],[data-testid="stDateInput"] div:has(> input){background:#FFFFFF!important}
+.stButton button,.stDownloadButton button,.stFormSubmitButton button,.stLinkButton a{background:#FFFFFF!important}
+.stButton button[kind="primary"],.stDownloadButton button[kind="primary"],[data-testid="stBaseButton-primary"],[data-testid="stBaseLinkButton-primary"],.stFormSubmitButton button{background:var(--grad)!important}
+.stButton button[kind="primary"] p,[data-testid="stBaseButton-primary"] p,.stFormSubmitButton button p,[data-testid="stBaseLinkButton-primary"] p{color:#FFFFFF!important}
+[data-testid="stTabs"] [role="tab"][aria-selected="true"],[data-baseweb="tab"][aria-selected="true"]{box-shadow:0 1px 4px rgba(15,23,42,.14)}
+[data-testid="stExpander"] details{background:#FFFFFF!important}
+[data-testid="stSidebar"] h3{color:#0B63C5!important}
+.warning-box{color:#78350F!important;background:rgba(251,191,36,.18)}
+.success-box{color:#065F46!important;background:rgba(52,211,153,.16)}
+.pe-chip.accent,.pe-prod-qty,.cv-hw-qty{color:#0B4A94!important}
+.promo-tag{color:#FFFFFF!important}
+.pe-step.active .num,.pe-logo{color:#FFFFFF}
+.pe-prod-stage{box-shadow:inset 0 0 0 1px rgba(15,23,42,.08)}
+a{color:#0B63C5}
+"""
+_APP_CSS_FLIPGRID = """
+[data-testid="stDataFrame"],[data-testid="stDataEditor"]{filter:invert(.92) hue-rotate(180deg)}
+"""
+_ui_light_default = str(st.query_params.get("mode", "")).lower() == "light"
+if "ui_light" not in st.session_state:
+    st.session_state["ui_light"] = _ui_light_default
+def _ui_light_sync():
+    try:
+        if st.session_state.get("ui_light"):
+            st.query_params["mode"] = "light"
+        elif "mode" in st.query_params:
+            del st.query_params["mode"]
+    except Exception:
+        pass
+st.sidebar.toggle("☀️ Light mode", key="ui_light", on_change=_ui_light_sync,
+                  help="Switch the whole app between the dark and light colour schemes. Your choice is kept if you refresh the page.")
+_UI_LOGO_B64 = (SW_LOGO_COLOUR_B64 or SYCOMMS_LOGO_B64) if st.session_state.get("ui_light") else SYCOMMS_LOGO_B64
+try:
+    _native_dark = (st.context.theme.type == "dark")      # what the viewer's own Streamlit/browser theme is
+except Exception:
+    _native_dark = False
+_want_light = bool(st.session_state.get("ui_light"))
+_css_all = _APP_CSS + _APP_CSS_FORCE + (_APP_CSS_LIGHT if _want_light else "") + (_APP_CSS_FLIPGRID if (_want_light == _native_dark) else "")
+render_html("<style>" + _css_all.replace("__A1__", _UI_BRAND["ui_accent"])
             .replace("__A2__", _UI_BRAND["ui_accent2"]).replace("__RGB__", _UI_BRAND["ui_rgb"]) + "</style>")
 
 # ─── APP LOGIN GATE ──────────────────────────────────────────────────────────
@@ -384,7 +451,7 @@ if not st.session_state.app_authenticated:
     _bc        = BRAND_CONFIGS[_sel_brand]
     _lc, _mc, _rc = st.columns([1, 1.15, 1])
     with _mc:
-        render_html(f'<div class="pe-login-head"><img class="pe-wide-logo" src="data:image/png;base64,{SYCOMMS_LOGO_B64}" alt="South Wales Comms">'
+        render_html(f'<div class="pe-login-head"><img class="pe-wide-logo" src="data:image/png;base64,{_UI_LOGO_B64}" alt="South Wales Comms">'
                     f'<div class="s">{esc(_bc["tagline"])}</div></div>')
         with st.container(key="card-login"):
             if _USERS:
@@ -3132,7 +3199,7 @@ def bb_summary(d):
 # ─── SIDEBAR ─────────────────────────────────────────────────────────────────
 
 with st.sidebar:
-    render_html(f'<div class="pe-brand" style="display:block"><img class="pe-wide-logo" style="width:100%;max-width:230px" src="data:image/png;base64,{SYCOMMS_LOGO_B64}" alt="South Wales Comms">'
+    render_html(f'<div class="pe-brand" style="display:block"><img class="pe-wide-logo" style="width:100%;max-width:230px" src="data:image/png;base64,{_UI_LOGO_B64}" alt="South Wales Comms">'
                 f'</div>')
     # ── Appointment Type — affects commission rate ────────────────────────────
     APPT_RATES = {"Self Gen": 1000, "Base Deal": 600, "Acquisition": 500, "Telemarketer": 650}
@@ -9812,7 +9879,7 @@ def _big_total(label, value, sub=""):
     return (f'<div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.1em;color:var(--muted);margin-bottom:0.4rem;padding-left:0.2rem">{label}</div>'
             f'<div style="background:linear-gradient(160deg,var(--surface-3) 0%,var(--surface-2) 100%);border-radius:12px;padding:1.2rem 1.4rem;border:1px solid rgba(27,120,214,0.25)">'
             f'<div style="font-size:2rem;font-weight:800;color:var(--accent)">{value}</div>'
-            f'<div style="font-size:0.8rem;color:rgba(255,255,255,0.45);margin-top:0.4rem">{sub}</div></div>')
+            f'<div style="font-size:0.8rem;color:var(--muted);margin-top:0.4rem">{sub}</div></div>')
 
 
 def _cs_lines_df():
@@ -9947,7 +10014,7 @@ with tab1:
           <div style="font-size:2rem;font-weight:800;color:var(--accent)">
             £{total_mo:.2f} + VAT
           </div>
-          <div style="font-size:0.8rem;color:rgba(255,255,255,0.45);margin-top:0.4rem">
+          <div style="font-size:0.8rem;color:var(--muted);margin-top:0.4rem">
             {"All services + hardware included" if is_spread else "Services per month"}
             &nbsp;·&nbsp; {LEASE_TERM_LABELS[lease_term]}
           </div>
@@ -10457,7 +10524,7 @@ with tab4:
         _arrow = "-" if saving_mo >= 0 else "+"
 
         _tbl = '<table style="width:100%;border-collapse:collapse;font-size:0.88rem;background:var(--surface);border-radius:10px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.06)">'
-        _tbl += '<thead><tr style="background:var(--surface-3);color:#fff">'
+        _tbl += '<thead><tr style="background:var(--surface-3);color:var(--text)">'
         _tbl += '<th style="padding:10px 12px;text-align:left">Category</th>'
         _tbl += '<th style="padding:10px 12px;text-align:right">Current</th>'
         _tbl += f'<th style="padding:10px 12px;text-align:right">{esc(_CO)}</th>'
@@ -10824,14 +10891,14 @@ with tab5:
         st.markdown(f"""
         <div style="background:linear-gradient(160deg,var(--surface-3) 0%,var(--surface-2) 100%);border-radius:12px;
              padding:1rem 1.5rem;margin-bottom:1.2rem;display:flex;
-             justify-content:space-between;align-items:center;color:#fff">
-          <div><div style="font-size:0.72rem;color:rgba(255,255,255,0.55)">CUSTOMER</div>
+             justify-content:space-between;align-items:center;color:var(--text)">
+          <div><div style="font-size:0.72rem;color:var(--muted)">CUSTOMER</div>
                <div style="font-size:1rem;font-weight:700">{esc(comp_name or "-")}</div></div>
           <div style="text-align:center">
-               <div style="font-size:0.72rem;color:rgba(255,255,255,0.55)">BASE MONTHLY</div>
+               <div style="font-size:0.72rem;color:var(--muted)">BASE MONTHLY</div>
                <div style="font-size:1.4rem;font-weight:800;color:var(--accent)">£{total_mo:.2f}</div></div>
           <div style="text-align:right">
-               <div style="font-size:0.72rem;color:rgba(255,255,255,0.55)">TERM</div>
+               <div style="font-size:0.72rem;color:var(--muted)">TERM</div>
                <div style="font-size:1rem;font-weight:700">{LEASE_TERM_LABELS[lease_term]}</div></div>
         </div>
         """, unsafe_allow_html=True)
@@ -10919,9 +10986,9 @@ with tab5:
             <div style="background:linear-gradient(160deg,var(--surface-3) 0%,var(--surface-2) 100%);
                  border-radius:12px;padding:1.2rem;text-align:center;border:2px solid var(--accent)">
               <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;
-                   letter-spacing:.08em;color:rgba(255,255,255,0.6);margin-bottom:0.5rem">New Monthly Lease with South Wales Comms</div>
+                   letter-spacing:.08em;color:var(--muted);margin-bottom:0.5rem">New Monthly Lease with South Wales Comms</div>
               <div style="font-size:2rem;font-weight:800;color:var(--accent)">£{_desired_rental:.2f}</div>
-              <div style="font-size:0.78rem;color:rgba(255,255,255,0.5)">hardware lease per month + VAT</div>
+              <div style="font-size:0.78rem;color:var(--muted)">hardware lease per month + VAT</div>
             </div>
             """, unsafe_allow_html=True)
 
@@ -11128,11 +11195,11 @@ with tab5:
         # Summary bar ────────────────────────────────────────────────────────────
         st.markdown(f"""
         <div style="background:var(--surface-3);border-radius:10px;padding:0.8rem 1.2rem;margin-top:0.6rem;
-             display:flex;justify-content:space-between;align-items:center;color:#fff">
-          <div><span style="font-size:0.8rem;color:rgba(255,255,255,0.6)">ADJUSTED TOTAL</span>
+             display:flex;justify-content:space-between;align-items:center;color:var(--text)">
+          <div><span style="font-size:0.8rem;color:var(--muted)">ADJUSTED TOTAL</span>
                <div style="font-size:1.6rem;font-weight:800;color:var(--accent)">£{adj_total_mo:.2f}/mo</div></div>
           <div style="text-align:right">
-               <span style="font-size:0.8rem;color:rgba(255,255,255,0.6)">COMMISSION ON ADJ. RENTAL</span>
+               <span style="font-size:0.8rem;color:var(--muted)">COMMISSION ON ADJ. RENTAL</span>
                <div style="font-size:1.4rem;font-weight:700;color:var(--good)">£{_adj_commission:.2f}
                <span style="font-size:0.8rem;font-weight:400"> ({_adj_units:.2f} units)</span></div>
           </div>
@@ -11350,17 +11417,17 @@ with tab6:
     st.markdown(f"""
     <div style="background:linear-gradient(160deg,var(--surface-3) 0%,var(--surface-2) 100%);border-radius:12px;
             padding:1rem 1.5rem;margin-bottom:1.2rem;display:flex;
-            justify-content:space-between;align-items:center;color:#fff">
+            justify-content:space-between;align-items:center;color:var(--text)">
       <div>
-    <div style="font-size:0.75rem;color:rgba(255,255,255,0.6);text-transform:uppercase;letter-spacing:.08em">Customer</div>
+    <div style="font-size:0.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:.08em">Customer</div>
     <div style="font-size:1.1rem;font-weight:700">{esc(comp_name)}</div>
       </div>
       <div style="text-align:center">
-    <div style="font-size:0.75rem;color:rgba(255,255,255,0.6);text-transform:uppercase;letter-spacing:.08em">Monthly Services</div>
+    <div style="font-size:0.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:.08em">Monthly Services</div>
     <div style="font-size:1.4rem;font-weight:800;color:var(--accent)">£{total_mo:.2f} + VAT</div>
       </div>
       <div style="text-align:right">
-    <div style="font-size:0.75rem;color:rgba(255,255,255,0.6);text-transform:uppercase;letter-spacing:.08em">Upfront</div>
+    <div style="font-size:0.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:.08em">Upfront</div>
     <div style="font-size:1.1rem;font-weight:700">£{upfront:.2f} + VAT</div>
       </div>
     </div>
