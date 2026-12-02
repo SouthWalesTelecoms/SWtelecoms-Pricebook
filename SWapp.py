@@ -6710,8 +6710,10 @@ def _build_pdf_core(sig_bytes=None, sig_name='', sig_company='', sig_timestamp='
         pdf.set_font("Helvetica", "B" if bold_val else "", 9)
         pdf.cell(0, 6, str(value), fill=True, ln=True, align="R")
 
-    _settle_str = f"£{termination_cost:.2f}" if termination_cost > 0 else "£0.00"
-    _qi_row("Settlements", _settle_str)
+    _settle_str = f"£{termination_lease:.2f}" if termination_lease > 0 else "£0.00"
+    _qi_row("Lease settlements", _settle_str)
+    if termination_services > 0:
+        _qi_row("Service termination settlements", f"£{termination_services:.2f}")
     _qi_row("Programmed equipment for self installation", "Yes")
     _qi_row("Full equipment and software listed", "Yes")
     _qi_row("Project management", "Yes")
@@ -6920,8 +6922,8 @@ def _build_pdf_core(sig_bytes=None, sig_name='', sig_company='', sig_timestamp='
 
 
 
-    # ── EXCEPTIONAL COMMERCIAL ARRANGEMENT (only when settlement > 0) ──
-    if termination_cost > 0:
+    # ── EXCEPTIONAL COMMERCIAL ARRANGEMENT (LEASE settlement only - Shire / finance provider do not cover service terminations) ──
+    if termination_lease > 0:
         # Read rep details from session state (defined in sidebar, not passed as params)
         rep_name     = _prepared_by()
         rep_position = st.session_state.get("q_rep_position", "")
@@ -6947,13 +6949,13 @@ def _build_pdf_core(sig_bytes=None, sig_name='', sig_company='', sig_timestamp='
         pdf.set_font("Helvetica","B",8); pdf.set_fill_color(210,218,235)
         pdf.cell(0,4,"  Existing Finance Agreements",fill=True,ln=True)
         _eca_row("Current Monthly Lease Payment", f"\xa3{current_system:.2f}" if current_system > 0 else "\xa3________________")
-        _eca_row("Total Lease Settlement charges", f"\xa3{termination_cost:.2f}")
+        _eca_row("Total Lease Settlement charges", f"\xa3{termination_lease:.2f}")
         pdf.set_font("Helvetica","B",8); pdf.set_fill_color(210,218,235)
         pdf.cell(0,4,"  New System Rental" if is_inhouse else "  New Finance Agreement",fill=True,ln=True)
         _eca_row("Provider" if is_inhouse else "Finance Provider", s(_CO_LEGAL) if is_inhouse else "Shire Leasing")
         _eca_row("Agreement Term",           LEASE_TERM_LABELS[lease_term])
         _eca_row("Monthly Amount",           f"\xa3{hw_monthly_spread:.2f} + VAT")
-        _eca_row("Total Existing Finance to settle", f"\xa3{termination_cost:.2f}")
+        _eca_row("Total Existing Finance to settle", f"\xa3{termination_lease:.2f}")
         pdf.ln(2)
         _eca_hdr("Customer Acknowledgement")
         pdf.set_font("Helvetica","",7.5)
@@ -7029,6 +7031,110 @@ def _build_pdf_core(sig_bytes=None, sig_name='', sig_company='', sig_timestamp='
         pdf.set_font("Helvetica","I",7); pdf.set_text_color(128,128,128)
         pdf.multi_cell(pdf.epw,3.5,"I confirm that I am authorised to sign this agreement on behalf of the Customer.",align="C")
         pdf.set_text_color(0,0,0)
+
+
+    # ── EXCEPTIONAL ARRANGEMENT FOR SERVICES (only when service terminations > 0) ──
+    # Covered by the company itself (no lease/finance provider involved).
+    if termination_services > 0:
+        pdf.add_page()
+        _add_header(pdf, "Exceptional Arrangement for Services")
+        pdf.set_font("Helvetica", "B", 11)
+        pdf.cell(0, 7, "Customer Acknowledgement & Authority to Proceed", ln=True)
+        pdf.ln(2)
+        def _eca_row(lbl, val=""):
+            pdf.set_font("Helvetica", "", 9); pdf.set_fill_color(248,249,255)
+            pdf.cell(70, 5, f"  {lbl}", fill=True, ln=False)
+            pdf.cell(0, 5, f"  {val}", fill=True, ln=True, border="B")
+        def _eca_hdr(title):
+            pdf.set_fill_color(8,31,58); pdf.set_text_color(255,255,255)
+            pdf.set_font("Helvetica","B",10); pdf.cell(0,6,f"  {title}",fill=True,ln=True)
+            pdf.set_text_color(0,0,0)
+        _eca_hdr("Customer Details")
+        _eca_row("Customer Name", s(_signer or "________________________"))
+        _eca_row("Company",       s(_comp    or "________________________"))
+        _eca_row("Date",          date.today().strftime("%d/%m/%Y"))
+        pdf.ln(2)
+        _eca_hdr("Commercial Summary")
+        pdf.set_font("Helvetica","B",8); pdf.set_fill_color(210,218,235)
+        pdf.cell(0,4,"  Existing Service Contracts",fill=True,ln=True)
+        _eca_row("Total Service Termination charges", f"\xa3{termination_services:.2f}")
+        pdf.set_font("Helvetica","B",8); pdf.set_fill_color(210,218,235)
+        pdf.cell(0,4,"  Settlement of Service Termination charges",fill=True,ln=True)
+        _eca_row("Settlement Provider", s(_CO_LEGAL))
+        _eca_row("Agreement Term",      LEASE_TERM_LABELS[lease_term])
+        _eca_row("Maximum amount to be settled", f"\xa3{termination_services:.2f}")
+        pdf.ln(2)
+        _eca_hdr("Customer Acknowledgement")
+        pdf.set_font("Helvetica","",7.5)
+        for n, ack in enumerate([
+            "Our existing contracts for telecom services will be terminated early and early termination charges are payable to our existing service provider(s).",
+            f"{_CO_LEGAL} has agreed to settle those service termination charges on our behalf, up to the maximum sum shown above, as part of the commercial arrangement agreed with us.",
+            "This arrangement covers service termination charges only. It does not cover the settlement of any lease or finance agreement, which is dealt with separately.",
+            "We have reviewed the Commercial Summary and confirm it accurately reflects the key commercial terms.",
+            "We have had sufficient opportunity to ask questions.",
+            "We have had the opportunity to obtain independent legal and/or financial advice.",
+            "We are entering into this agreement voluntarily.",
+            f"This transaction is our own commercial decision. {_CO_LEGAL.upper()} has not provided legal, financial, tax or accounting advice.",
+            f"We authorise {_CO_LEGAL.upper()} to proceed and to settle our existing service contracts on our behalf, up to the maximum sum shown above.",
+        ], 1):
+            pdf.set_x(pdf.l_margin); pdf.multi_cell(pdf.epw, 3.8, f"{n}.  {s(ack)}", align="J")
+        pdf.ln(2)
+        _eca_hdr("Customer Initial Confirmation")
+        for item in [
+            "I understand the Service Termination Figure.",
+            f"I understand the new agreement is for {LEASE_TERM_LABELS[lease_term]}.",
+            "I understand this is the maximum amount that will be settled, and that it may change until confirmed by my existing service provider(s).",
+            "I have confirmed the number of months remaining on my existing service contracts to the sales consultant.",
+            f"I authorise {_CO_LEGAL.upper()} to settle the existing service contracts.",
+            "I understand this is my company's commercial decision.",
+            "I confirm I have authority to enter into this agreement on behalf of the Customer.",
+        ]:
+            pdf.set_font("Helvetica","",8)
+            pdf.set_x(pdf.l_margin)
+            _bx = pdf.l_margin + 2
+            _by = pdf.get_y() + 1
+            _bs = 4.5
+            pdf.set_draw_color(8, 31, 58)
+            pdf.rect(_bx, _by, _bs, _bs)
+            pdf.set_draw_color(27, 120, 214)
+            pdf.line(_bx + 0.6, _by + 2.2, _bx + 1.7, _by + 3.8)
+            pdf.line(_bx + 1.7, _by + 3.8, _bx + 3.9, _by + 0.6)
+            pdf.set_draw_color(0, 0, 0)
+            pdf.set_x(pdf.l_margin + 10)
+            pdf.multi_cell(pdf.epw - 10, 5, s(item))
+            pdf.set_x(pdf.l_margin)
+        pdf.ln(2)
+        _eca_hdr("Final Declaration")
+        pdf.set_font("Helvetica","",7.5); pdf.set_x(pdf.l_margin)
+        pdf.multi_cell(pdf.epw,3.8,
+            "This document records the exceptional arrangement for services only and does not amend or replace "
+            "the terms of the Commercial Proposal or Service Agreement. We confirm this document, together with the Commercial Proposal and Service Agreement, "
+            f"accurately reflects the transaction we have chosen to enter into. We authorise {_CO_LEGAL.upper()} to proceed.", align="J")
+        pdf.ln(1)
+        _eca_hdr("Signatures")
+        pdf.set_font("Helvetica","B",9)
+        pdf.cell(0,5,"Customer Signature",ln=True)
+        pdf.set_font("Helvetica","",9)
+        pdf.cell(80,5,f"Name: {s(_signer or '')}",ln=False)
+        pdf.cell(0,5,f"Company: {s(_comp or '')}",ln=True)
+        if sig_bytes:
+            try:
+                import tempfile as _tf2, os as _os2
+                with _tf2.NamedTemporaryFile(suffix=".png", delete=False) as _stf:
+                    _stf.write(sig_bytes); _stf_path = _stf.name
+                try:
+                    pdf.image(_stf_path, x=pdf.l_margin, y=pdf.get_y(), h=14)
+                finally:
+                    _os2.unlink(_stf_path)
+                pdf.ln(15)
+            except Exception: zs_sig_cell(pdf, "Signature: ________________")
+        else:
+            zs_sig_cell(pdf, "Signature: ________________")
+        pdf.cell(0,5,f"Date: {date.today().strftime('%d/%m/%Y')}",ln=True)
+        pdf.set_font("Helvetica","I",7); pdf.set_text_color(128,128,128)
+        pdf.multi_cell(pdf.epw,3.5,"I confirm that I am authorised to sign this agreement on behalf of the Customer.",align="C")
+        pdf.set_text_color(0,0,0)
+
 
     # ── LETTER OF AUTHORITY (only when the consultant has switched it on) ─────────
     _LOA_PAGES.pop("range", None)
@@ -7239,10 +7345,15 @@ def _build_pdf_core(sig_bytes=None, sig_name='', sig_company='', sig_timestamp='
              f"{_CO_LEGAL} cannot guarantee that they will be ported to the {_CO_LEGAL} Network.")
     _crf_q(8,"I am aware that the engineer will conduct a physical line check on site to help identify all available lines "
              "coming into the premises. It is ultimately my responsibility to ensure all lines are accounted for.")
-    if termination_cost > 0:
+    if termination_lease > 0:
         _crf_q(9,f"We acknowledge that in entering into the above agreement you have agreed to not only rent new equipment "
                  f"supplied by {_CO_LEGAL}, but also settlement of an existing agreement to the maximum sum of: "
-                 f"£{termination_cost:.2f} as per the figure agreed on the order forms.")
+                 f"£{termination_lease:.2f} as per the figure agreed on the order forms."
+                 + (f" You have also agreed to settle existing service contracts to the maximum sum of £{termination_services:.2f}, as set out in the Exceptional Arrangement for Services." if termination_services > 0 else ""))
+    elif termination_services > 0:
+        _crf_q(9,f"We acknowledge that in entering into the above agreement you have agreed to not only rent new equipment "
+                 f"supplied by {_CO_LEGAL}, but also settlement of existing service contracts to the maximum sum of: "
+                 f"£{termination_services:.2f}, as set out in the Exceptional Arrangement for Services.")
     else:
         _crf_q(9,"We acknowledge that in entering into the above agreement you have agreed to rent new equipment "
                  f"supplied by {_CO_LEGAL} as per the figure agreed on the order forms.")
