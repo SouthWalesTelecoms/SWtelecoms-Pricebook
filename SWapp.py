@@ -3974,10 +3974,26 @@ def _signed_docs_ui(pdf_bytes, safe_name, key, cert_pages=0):
 _PACK_DOC_NAMES = [l for l in dict.fromkeys(l for _, l in _SPLIT_TITLES) if not l.startswith("Certificate")] + ["Certificate of Completion (signing record)"]
 
 # Zoho: the signed packs live on the customer's Legal Contract (the 'Contracts' module) as attachments.
+def _zoho_contract_modules():
+    """API names of the module(s) that hold Legal Contracts, found from Zoho's own module list (labels, not guesses)."""
+    out = []
+    try:
+        j = _zoho_get("settings/modules")
+        for m in (j.get("modules") or []):
+            blob = " ".join(str(m.get(k) or "") for k in ("api_name", "singular_label", "plural_label", "module_name"))
+            if re.search(r"legal.?contract", blob, re.I):
+                out.insert(0, m.get("api_name"))
+            elif re.search(r"contract", blob, re.I):
+                out.append(m.get("api_name"))
+    except Exception:
+        pass
+    return [x for x in out if x]
+
 def zoho_contract_files(contract):
     """PDF attachments on a Legal Contract -> [{id, name, size, mod}]."""
     last = ""
-    for mod in dict.fromkeys([contract.get("rel"), "Contracts", "Legal_Contracts"]):
+    _mods = _zoho_contract_modules()
+    for mod in dict.fromkeys(_mods + [contract.get("rel"), "Contracts", "Legal_Contracts"]):
         if not mod:
             continue
         try:
@@ -3992,7 +4008,8 @@ def zoho_contract_files(contract):
                     for a in j["data"] if str(a.get("File_Name") or "").lower().endswith(".pdf")]
         last = j.get("message") or j.get("code") or "no data"
     if last:
-        raise RuntimeError(f"Couldn't list the documents on that contract ({last})")
+        raise RuntimeError(f"Couldn't list the documents on that contract ({last}). Module names tried: "
+                           + ", ".join(str(x) for x in dict.fromkeys(_mods + [contract.get("rel"), "Contracts", "Legal_Contracts"]) if x))
     return []
 
 def zoho_download_file(mod, contract_id, att_id):
