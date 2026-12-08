@@ -3974,49 +3974,44 @@ def _signed_docs_ui(pdf_bytes, safe_name, key, cert_pages=0):
 _PACK_DOC_NAMES = [l for l in dict.fromkeys(l for _, l in _SPLIT_TITLES) if not l.startswith("Certificate")] + ["Certificate of Completion (signing record)"]
 
 # Zoho: the signed packs live on the customer's Legal Contract (the 'Contracts' module) as attachments.
-def _zoho_contract_modules():
-    """API names of the module(s) that hold Legal Contracts, found from Zoho's own module list (labels, not guesses)."""
-    out = []
-    try:
-        j = _zoho_get("settings/modules")
-        for m in (j.get("modules") or []):
-            blob = " ".join(str(m.get(k) or "") for k in ("api_name", "singular_label", "plural_label", "module_name"))
-            if re.search(r"legal.?contract", blob, re.I):
-                out.insert(0, m.get("api_name"))
-            elif re.search(r"contract", blob, re.I):
-                out.append(m.get("api_name"))
-    except Exception:
-        pass
-    return [x for x in out if x]
-
 def zoho_contract_files(contract):
-    """PDF attachments on a Legal Contract -> [{id, name, size, mod}]."""
-    last = ""
-    _mods = _zoho_contract_modules()
-    for mod in dict.fromkeys(_mods + [contract.get("rel"), "Contracts", "Legal_Contracts"]):
-        if not mod:
-            continue
-        try:
-            j = _zoho_get(f"{mod}/{contract['id']}/Attachments", {"fields": "id,File_Name,Size,Created_Time", "per_page": 100})
-        except Exception as _e:
-            last = str(_e); continue
+    """PDFs on a Legal Contract -> [{id, name, size, kind}]. The signed paperwork sits in the contract's 'Signed Document'
+    file field; ordinary attachments are checked too."""
+    out, err = [], ""
+    try:
+        j = _zoho_get(f"Contracts/{contract['id']}", {"fields": "Signed_Document"})
         if j.get("code") in ("OAUTH_SCOPE_MISMATCH", "NO_PERMISSION"):
-            raise RuntimeError("The Zoho connection can't read attachments. An admin needs to make a new refresh token in Admin -> Zoho "
+            raise RuntimeError("The Zoho connection can't read that. An admin needs to make a new refresh token in Admin -> Zoho "
                                "(the 'Look-ups + deals + Zoho Sign' scope includes it).")
-        if "data" in j:
-            return [{"id": a["id"], "name": a.get("File_Name") or "file", "size": a.get("Size"), "mod": mod}
-                    for a in j["data"] if str(a.get("File_Name") or "").lower().endswith(".pdf")]
-        last = j.get("message") or j.get("code") or "no data"
-    if last:
-        raise RuntimeError(f"Couldn't list the documents on that contract ({last}). Module names tried: "
-                           + ", ".join(str(x) for x in dict.fromkeys(_mods + [contract.get("rel"), "Contracts", "Legal_Contracts"]) if x))
-    return []
+        for rec in (j.get("data") or []):
+            for f in (rec.get("Signed_Document") or []):
+                nm = str(f.get("File_Name__s") or f.get("file_Name") or "file")
+                fid = f.get("File_Id__s") or f.get("file_Id")
+                if fid and nm.lower().endswith(".pdf"):
+                    out.append({"id": fid, "name": nm, "size": f.get("Size__s"), "kind": "file"})
+    except RuntimeError:
+        raise
+    except Exception as _e:
+        err = str(_e)
+    try:
+        j = _zoho_get(f"Contracts/{contract['id']}/Attachments", {"fields": "id,File_Name,Size", "per_page": 100})
+        for a_ in (j.get("data") or []):
+            if str(a_.get("File_Name") or "").lower().endswith(".pdf"):
+                out.append({"id": a_["id"], "name": a_["File_Name"], "size": a_.get("Size"), "kind": "attachment"})
+    except Exception as _e:
+        err = err or str(_e)
+    if not out and err:
+        raise RuntimeError(f"Couldn't list the documents on that contract ({err})")
+    return out
 
-def zoho_download_file(mod, contract_id, att_id):
-    r = _req.get(f"https://www.zohoapis.{_zoho_dc()}/crm/v6/{mod}/{contract_id}/Attachments/{att_id}", timeout=60,
-                 headers={"Authorization": f"Zoho-oauthtoken {_zoho_token()}"})
+def zoho_download_file(kind, contract_id, file_id):
+    if kind == "attachment":
+        url = f"https://www.zohoapis.{_zoho_dc()}/crm/v6/Contracts/{contract_id}/Attachments/{file_id}"
+    else:
+        url = f"https://www.zohoapis.{_zoho_dc()}/crm/v6/files?id={file_id}"
+    r = _req.get(url, timeout=60, headers={"Authorization": f"Zoho-oauthtoken {_zoho_token()}"})
     if r.status_code != 200 or not r.content.startswith(b"%PDF"):
-        raise RuntimeError(f"Zoho wouldn't give that file (status {r.status_code}).")
+        raise RuntimeError(f"Zoho wouldn't give that file (status {r.status_code}): {r.text[:120]!r}")
     return r.content
 
 def _is_cert_name(n):
@@ -4091,11 +4086,11 @@ def _send_part_ui():
                         _fi = st.selectbox("Signed pack", range(len(_packs)), key="sp_file", format_func=lambda i: _packs[i]["name"])
                         if st.button("⬇️ Load this document", key="sp_load", type="primary", use_container_width=True):
                             try:
-                                _parts = [zoho_download_file(_packs[_fi]["mod"], _cons[_ci]["id"], _packs[_fi]["id"])]
+                                _parts = [zoho_download_file(_packs[_fi]["kind"], _cons[_ci]["id"], _packs[_fi]["id"])]
                                 _ncert = 0
                                 for _c in _certs:       # Zoho's signing certificate goes on the end
                                     try:
-                                        _cb = zoho_download_file(_c["mod"], _cons[_ci]["id"], _c["id"])
+                                        _cb = zoho_download_file(_c["kind"], _cons[_ci]["id"], _c["id"])
                                         from pypdf import PdfReader as _PR
                                         _ncert += len(_PR(io.BytesIO(_cb)).pages); _parts.append(_cb)
                                     except Exception: pass
