@@ -53,6 +53,21 @@ def _asset_ext(rel):
 
 SYCOMMS_LOGO_B64 = _asset_b64("sw_logo_white.png")      # white logo for dark backgrounds
 SW_LOGO_COLOUR_B64 = _asset_b64("sw_logo.png")        # colour logo for white backgrounds
+# Resellers who use the pricebook under their own name: their logo replaces the SW logo everywhere (screen + paperwork)
+_BRAND_LOGO_FILES = {"FT Security": ("ft_logo_dark.png", "ft_logo_light.png")}
+# A reseller's own sign-in link (e.g. ...streamlit.app/?brand=ft) shows their branding on the login page
+_BRAND_LINK_ALIAS = {"ft": "FT Security", "ftsecurity": "FT Security", "ft-security": "FT Security"}
+try:
+    if "selected_brand" not in st.session_state:
+        _qb = str(st.query_params.get("brand", "") or "").strip().lower()
+        if _qb in _BRAND_LINK_ALIAS:
+            st.session_state["selected_brand"] = _BRAND_LINK_ALIAS[_qb]
+except Exception:
+    pass
+_lg = _BRAND_LOGO_FILES.get(st.session_state.get("selected_brand", ""))
+if _lg and _asset_b64(_lg[0]):
+    SYCOMMS_LOGO_B64 = _asset_b64(_lg[0])
+    SW_LOGO_COLOUR_B64 = _asset_b64(_lg[1]) or SW_LOGO_COLOUR_B64
 
 st.set_page_config(
     page_title="Quotation Tool",
@@ -104,6 +119,34 @@ BRAND_CONFIGS = {
         "phone":      "01792 004439",
         "website":    "www.southwalestelecoms.co.uk",
         "about":      "South Wales Comms is a locally owned and operated telecoms and IT services company ",
+        "about_tail": "serving businesses across South Wales and the surrounding areas. We understand the unique needs of our community and are committed to delivering solutions that work for you. Our experienced local engineers are always on hand to provide friendly, fast and personalised service.",
+        "terms_url":  "https://southwalestelecoms.co.uk",
+        "platform":   "South Wales Comms Pricebook - Streamlit Cloud",
+    },
+    # FT Security: a reseller. Same prices and rules as the rest of this pricebook, with its own name, logo and contact details.
+    "FT Security": {
+        "name":       "FT Security",
+        "ui_accent":  "#2DB6E3", "ui_accent2": "#6FD3F2", "ui_rgb": "45,182,227", "mono": "FT",
+        "legal":      "FT Security Systems Ltd",
+        "tagline":    "FT Security Pricebook",
+        "caption":    "Authorised FT Security users only.",
+        "footer":     "FT Security | All figures exclude VAT | This document is confidential",
+        "pkg_label":  "Your FT Security Package",
+        "file_prefix":"FTSecurity_Proposal",
+        "accent":     "#0F5A8C",
+        "logo_key":   "SYCOMMS_LOGO_B64",
+        "logo_w":     50, "logo_y": 6, "logo_w_dark": 34, "logo_label_dy": 10.6,
+        "header":     "<span style=\'color:#2DB6E3\'>FT</span>&middot;SECURITY",
+        "pw_key":     "APP_PASSWORD",
+        "address":    "Suite 18B, Ellismuir House, Ellismuir Way, Tannochside Business Park, Uddingston, G71 6NU",
+        "email":      "info@ftsecurity.co.uk",
+        "complaints_email": "info@ftsecurity.co.uk",
+        "phone":      "03308 384000",
+        "website":    "www.ftsecurity.co.uk",
+        "about":      "FT Security is a locally owned and operated telecoms and IT services company ",
+        "about_tail": "serving businesses across the UK. We understand the unique needs of our customers and are committed to delivering solutions that work for you. Our experienced engineers are always on hand to provide friendly, fast and personalised service.",
+        "terms_url":  "https://sycomms.co.uk/terms-conditions",
+        "platform":   "FT Security Pricebook - Streamlit Cloud",
     },
 }
 
@@ -172,6 +215,7 @@ def _sw_editor(data, *a, **k):
 st.data_editor = _sw_editor
 
 _UI_BRAND = BRAND_CONFIGS.get(st.session_state.get("selected_brand", "SW Telecoms"), BRAND_CONFIGS["SW Telecoms"])
+_UI_NAME = _UI_BRAND["name"]
 
 _APP_CSS = """
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
@@ -451,7 +495,7 @@ if not st.session_state.app_authenticated:
     _bc        = BRAND_CONFIGS[_sel_brand]
     _lc, _mc, _rc = st.columns([1, 1.15, 1])
     with _mc:
-        render_html(f'<div class="pe-login-head"><img class="pe-wide-logo" src="data:image/png;base64,{_UI_LOGO_B64}" alt="South Wales Comms">'
+        render_html(f'<div class="pe-login-head"><img class="pe-wide-logo" src="data:image/png;base64,{_UI_LOGO_B64}" alt="{esc(_UI_NAME)}">'
                     f'<div class="s">{esc(_bc["tagline"])}</div></div>')
         with st.container(key="card-login"):
             if _USERS:
@@ -3199,7 +3243,7 @@ def bb_summary(d):
 # ─── SIDEBAR ─────────────────────────────────────────────────────────────────
 
 with st.sidebar:
-    render_html(f'<div class="pe-brand" style="display:block"><img class="pe-wide-logo" style="width:100%;max-width:230px" src="data:image/png;base64,{_UI_LOGO_B64}" alt="South Wales Comms">'
+    render_html(f'<div class="pe-brand" style="display:block"><img class="pe-wide-logo" style="width:100%;max-width:230px" src="data:image/png;base64,{_UI_LOGO_B64}" alt="{esc(_UI_NAME)}">'
                 f'</div>')
     # ── Appointment Type — affects commission rate ────────────────────────────
     APPT_RATES = {"Self Gen": 1000, "Base Deal": 600, "Acquisition": 500, "Telemarketer": 650}
@@ -3810,6 +3854,114 @@ def _sd_label(d, admin):
     _when = f"{_t[6:8]}/{_t[4:6]}/{_t[0:4]} {_t[9:11]}:{_t[11:13]}"
     return f"{d['customer'].replace('_', ' ').title()} - version {d['version']} - {_when}" + (f" - {d['owner']}" if admin else "")
 
+
+# ─── SIGNED PAPERWORK: split a signed pack into its separate documents ─────────────────────
+# Pages are recognised by the document title printed at the top of each page, so this works on the signed PDF however it was
+# signed (in the app or in Zoho Sign). A page with no title is a continuation of the document before it.
+_SPLIT_TITLES = [
+    ("Customer proposal", "Customer proposal & Agreement to proceed"),
+    ("Contract Summary", "Contract Summary"),
+    ("Customer Proposal & Order Documentation", "Telephony System Order Form (kit list)"),
+    ("Telephony System Order Form", "Telephony System Order Form (kit list)"),
+    ("Declaration & Signatures", "Telephony System Order Form (kit list)"),
+    ("Network Services & Broadband Agreement", "Network Services & Broadband Agreement"),
+    ("System Rental Summary", "Equipment Lease / Rental Agreement"),
+    ("Equipment Lease Agreement", "Equipment Lease / Rental Agreement"),
+    ("Printer Lease Agreement", "Printer Lease Agreement"),
+    ("Direct Debit Mandate", "Direct Debit Mandate & Customer Checklist"),
+    ("Exceptional Commercial Arrangement", "Exceptional Commercial Arrangement (lease terminations)"),
+    ("Exceptional Arrangement for Services", "Exceptional Arrangement for Services"),
+    ("Customer Letter of Authority", "Letter of Authority"),
+    ("On-Site Warranty Agreement", "On-Site Warranty Agreement"),
+    ("CUSTOMER REQUIREMENT FORM", "Customer Requirements Form"),
+    ("Annual Price Review", "Annual Price Review"),
+    ("Terms & Conditions - Network Services", "Terms & Conditions"),
+    ("Air Conditioning Proposal", "SteadyTemp - Air Conditioning Proposal"),
+    ("On-Site Support Agreement", "SteadyTemp - On-Site Support Agreement"),
+    ("Direct Debit Set-up", "SteadyTemp - Direct Debit Set-up"),
+    ("Certificate of Completion", "Certificate of Completion (signing record)"),
+]
+
+def split_signed_pack(pdf_bytes):
+    """Returns [(document name, [page numbers starting at 0])] in pack order. Same-named neighbouring pages are joined."""
+    from pypdf import PdfReader
+    rd = PdfReader(io.BytesIO(pdf_bytes))
+    out = []
+    for i, pg in enumerate(rd.pages):
+        try:
+            lines = [l.strip() for l in (pg.extract_text() or "").split("\n") if l.strip()][:4]
+        except Exception:
+            lines = []
+        name = None
+        if lines and lines[0].lower() == "customer proposal":
+            name = "Customer proposal & Agreement to proceed"
+        elif any(l.upper() == "CUSTOMER PROPOSAL" for l in lines):
+            name = "Contract Summary"   # the cover page that leads into the Contract Summary
+        else:
+            for ln in lines:
+                for t, label in _SPLIT_TITLES[1:]:
+                    if ln.lower().startswith(t.lower()):
+                        name = label; break
+                if name:
+                    break
+        if name is None and not out:
+            name = "Front pages"
+        if name is None or (out and out[-1][0] == name):
+            out[-1][1].append(i)
+        else:
+            out.append((name, [i]))
+    return out
+
+def extract_pages(pdf_bytes, pages):
+    from pypdf import PdfReader, PdfWriter
+    rd = PdfReader(io.BytesIO(pdf_bytes)); wr = PdfWriter()
+    for i in pages:
+        wr.add_page(rd.pages[i])
+    buf = io.BytesIO(); wr.write(buf)
+    return buf.getvalue()
+
+def _sd_signed_path(deal_path):
+    return deal_path[:-len(".json")] + ".signed.pdf"
+
+def _sd_get_signed(cfg, deal_path):
+    """The signed pack stored next to a saved deal, or None."""
+    r = _req.get(f"https://api.github.com/repos/{cfg['repo']}/contents/{_sd_signed_path(deal_path)}?ref={cfg['branch']}",
+                 headers=_sd_hdr(cfg, raw=True), timeout=60)
+    if r.status_code == 404:
+        return None
+    r.raise_for_status()
+    return r.content
+
+def _sd_put_signed(cfg, deal_path, pdf_bytes):
+    path = _sd_signed_path(deal_path)
+    url = f"https://api.github.com/repos/{cfg['repo']}/contents/{path}"
+    body = {"message": f"Signed pack for {deal_path}", "branch": cfg["branch"], "content": base64.b64encode(pdf_bytes).decode()}
+    ex = _req.get(url + f"?ref={cfg['branch']}", headers=_sd_hdr(cfg), timeout=20)
+    if ex.status_code == 200:
+        body["sha"] = ex.json().get("sha")
+    r = _req.put(url, headers=_sd_hdr(cfg), json=body, timeout=90)
+    if r.status_code in (401, 403, 404):
+        raise RuntimeError("GitHub wouldn't accept the file - check the token can write to the saved-deals repo.")
+    r.raise_for_status()
+
+def _signed_docs_ui(pdf_bytes, safe_name, key):
+    """Dropdown of the separate documents inside a signed pack, and a download button for the ones ticked."""
+    try:
+        secs = split_signed_pack(pdf_bytes)
+    except Exception as _e:
+        st.error(f"Couldn't read that PDF: {_e}")
+        return
+    names = [n for n, _ in secs]
+    pick = st.multiselect("Documents to download", names, key=key + "_ms", placeholder="Choose one or more documents...")
+    if pick:
+        pages = sorted(i for n, pg in secs if n in pick for i in pg)
+        label = _sd_slug(pick[0], keep="-")[:40] if len(pick) == 1 else f"{len(pick)}_documents"
+        st.download_button(f"📥 Download {len(pick)} document{'s' if len(pick) > 1 else ''} ({len(pages)} page{'s' if len(pages) != 1 else ''})",
+                           data=extract_pages(pdf_bytes, pages), file_name=f"{safe_name}_{label}.pdf", mime="application/pdf",
+                           use_container_width=True, key=key + "_dl")
+    st.download_button("📥 Download the whole signed pack", data=pdf_bytes, file_name=f"{safe_name}_SIGNED_PACK.pdf",
+                       mime="application/pdf", use_container_width=True, key=key + "_dlall")
+
 # ─── QUOTE SAVE / LOAD ───────────────────────────────────────────────────────
 with st.expander("💾 Save / Load Quote", expanded=False):
     ql_col1, ql_col2, ql_col3 = st.columns(3)
@@ -3914,6 +4066,36 @@ with st.expander("💾 Save / Load Quote", expanded=False):
                         st.rerun()
                     except Exception as _e:
                         st.error(f"Couldn't load that deal: {_e}")
+
+                st.markdown("**📑 Signed paperwork for this deal**")
+                st.caption("Once the pack is signed, attach the signed PDF here (the copy from Zoho Sign). It is kept with the deal, and "
+                           "you can then download any single document from it - e.g. just the Exceptional Commercial Arrangement.")
+                _sp_path = _shown[_pick]["path"]
+                _sp_key = "_sd_signed_" + _sp_path
+                if st.button("📑 Open the signed paperwork", use_container_width=True, key="sd_signed_open"):
+                    try:
+                        st.session_state[_sp_key] = _sd_get_signed(_sdc, _sp_path) or b""
+                    except Exception as _e:
+                        st.error(f"Couldn't get the signed paperwork: {_e}")
+                _sp = st.session_state.get(_sp_key)
+                if _sp is not None:
+                    _sp_safe = _shown[_pick]["customer"]
+                    if _sp:
+                        st.success("Signed pack found for this deal.")
+                        _signed_docs_ui(_sp, _sp_safe, "sd_sp")
+                    else:
+                        st.info("No signed pack attached to this deal yet.")
+                    _up = st.file_uploader("Attach / replace the signed pack (PDF)", type=["pdf"], key="sd_sp_up")
+                    if _up is not None and st.button("☁️ Save it with this deal", use_container_width=True, key="sd_sp_save"):
+                        try:
+                            _b = _up.getvalue()
+                            split_signed_pack(_b)
+                            _sd_put_signed(_sdc, _sp_path, _b)
+                            st.session_state[_sp_key] = _b
+                            st.success("Saved with the deal.")
+                            st.rerun()
+                        except Exception as _e:
+                            st.error(f"Couldn't save it: {_e}")
 
 # ═══════════════════════════════════════════════════════════════════════════
 #  ❄️ AIR CONDITIONING  (the SteadyTemp price book, added as an extra offering)
@@ -5413,8 +5595,8 @@ def build_proposal_pdf(sign=None, cis=False):
     def topbar(right_text):
         y = 12
         if _logo_raw:
-            p.image(io.BytesIO(_logo_raw), x=M, y=y + 0.5, w=44, keep_aspect_ratio=True)
-            p.set_xy(M, y + 9.2); p.set_font("Helvetica", "", 7); p.set_text_color(*MUTED)
+            p.image(io.BytesIO(_logo_raw), x=M, y=y + 0.5, w=_BRAND.get("logo_w_dark", 44), keep_aspect_ratio=True)
+            p.set_xy(M, y + _BRAND.get("logo_label_dy", 9.2)); p.set_font("Helvetica", "", 7); p.set_text_color(*MUTED)
             p.cell(90, 4, "Contract information sheet" if cis else "Customer proposal")
         else:
             p.set_fill_color(*ACC)
@@ -5972,7 +6154,7 @@ def _build_pdf_core(sig_bytes=None, sig_name='', sig_company='', sig_timestamp='
         pdf_obj.set_fill_color(8, 31, 58)
         pdf_obj.rect(0, 0, 210, 42, 'F')
         if _logo_buf:
-            pdf_obj.image(_logo_buf, x=10, y=9, w=70)
+            pdf_obj.image(_logo_buf, x=10, y=_BRAND.get("logo_y", 9), w=_BRAND.get("logo_w", 70))
             _logo_buf.seek(0)
         else:
             pdf_obj.set_font("Helvetica", "B", 20)
@@ -6060,11 +6242,7 @@ def _build_pdf_core(sig_bytes=None, sig_name='', sig_company='', sig_timestamp='
     pdf.set_text_color(220, 220, 230)
     pdf.set_x(30)
     pdf.multi_cell(150, 5.5,
-        s(_CO_ABOUT +
-        "serving businesses across South Wales and the surrounding areas. We understand the "
-        "unique needs of our community and are committed to delivering solutions that "
-        "work for you. Our experienced local engineers are always on hand to provide "
-        "friendly, fast and personalised service."),
+        s(_CO_ABOUT + _BRAND.get("about_tail", "")),
         align="C"
     )
 
@@ -7540,7 +7718,7 @@ def _build_pdf_core(sig_bytes=None, sig_name='', sig_company='', sig_timestamp='
     pdf.ln(3)
     pdf.set_font("Helvetica", "I", 6.5); pdf.set_text_color(128, 128, 128)
     pdf.multi_cell(pdf.epw, 3.5,
-        "This is a summary of key terms. Full Terms & Conditions available at https://southwalestelecoms.co.uk "
+        "This is a summary of key terms. Full Terms & Conditions available at " + _BRAND.get("terms_url", "https://southwalestelecoms.co.uk") + " "
         "- by signing below you confirm you have read, understood and agree to the full Terms & Conditions at the link above.",
         align="C")
     pdf.set_text_color(0, 0, 0)
@@ -7750,7 +7928,7 @@ def _build_pdf_core(sig_bytes=None, sig_name='', sig_company='', sig_timestamp='
         pdf.ln(2)
         _kv("Document Hash (SHA-256):", _doc_hash[:40])
         _kv("Signing Method:",          "In-person electronic signature")
-        _kv("Platform:",                "South Wales Comms Pricebook - Streamlit Cloud")
+        _kv("Platform:",                _BRAND.get("platform", "South Wales Comms Pricebook - Streamlit Cloud"))
         _kv("Full Envelope ID:",        _envelope_id)
         pdf.ln(4)
 
@@ -7761,7 +7939,7 @@ def _build_pdf_core(sig_bytes=None, sig_name='', sig_company='', sig_timestamp='
         pdf.multi_cell(pdf.epw, 4,
             "This certificate serves as an electronic record confirming that the above-named "
             "signer reviewed and signed the attached documentation. The timestamp, IP address and "
-            "signature were recorded at the moment of signing by the South Wales Comms Quotation "
+            f"signature were recorded at the moment of signing by the {_CO} Quotation "
             "Tool. This record constitutes a valid electronic agreement under the Electronic "
             "Communications Act 2000 and eIDAS Regulation (EU) 910/2014."
         )
