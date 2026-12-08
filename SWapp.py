@@ -1592,7 +1592,8 @@ def zoho_load_contracts(account_id):
                 rows = []
                 fm = fmap or guess
                 for rec in (j.get("data") or []):
-                    rows.append({"name": str(rec.get(fm.get("name", "Name")) or ""), "amount": rec.get(fm.get("amount", "Amount")),
+                    rows.append({"id": rec.get("id"), "rel": rel, "created": str(rec.get("Created_Time") or ""),
+                                 "name": str(rec.get(fm.get("name", "Name")) or ""), "amount": rec.get(fm.get("amount", "Amount")),
                                  "period": str(rec.get(fm.get("period", "Billing_Period")) or ""),
                                  "end": str(rec.get(fm.get("end", "End_Date")) or ""), "type": str(rec.get(fm.get("type", "Type")) or "")})
                 notes.append(f"read via {rel}, {len(rows)} contract(s)")
@@ -3880,9 +3881,12 @@ _SPLIT_TITLES = [
     ("On-Site Support Agreement", "SteadyTemp - On-Site Support Agreement"),
     ("Direct Debit Set-up", "SteadyTemp - Direct Debit Set-up"),
     ("Certificate of Completion", "Certificate of Completion (signing record)"),
+    ("Agreement to proceed", "Call Scope pages"),
+    ("Your Price Schedule", "Call Scope pages"),
+    ("Contract Information Sheet", "Contract Information Sheet"),
 ]
 
-def split_signed_pack(pdf_bytes):
+def split_signed_pack(pdf_bytes, cert_pages=0):
     """Returns [(document name, [page numbers starting at 0])] in pack order. Same-named neighbouring pages are joined."""
     from pypdf import PdfReader
     rd = PdfReader(io.BytesIO(pdf_bytes))
@@ -3902,15 +3906,22 @@ def split_signed_pack(pdf_bytes):
                 for t, label in _SPLIT_TITLES[1:]:
                     if ln.lower().startswith(t.lower()):
                         name = label; break
+                if not name and ln.lower().endswith("service order") and len(ln) < 60:
+                    name = "Call Scope pages"
                 if name:
                     break
+        if cert_pages and i >= len(rd.pages) - cert_pages:
+            name = "Certificate of Completion (signing record)"   # the signing certificate Zoho Sign produced
         if name is None and not out:
             name = "Front pages"
         if name is None or (out and out[-1][0] == name):
             out[-1][1].append(i)
         else:
             out.append((name, [i]))
-    return out
+    merged = {}
+    for nm, pg in out:                       # the same document found twice (non-adjacent) is listed once
+        merged.setdefault(nm, []).extend(pg)
+    return list(merged.items())
 
 def extract_pages(pdf_bytes, pages):
     from pypdf import PdfReader, PdfWriter
@@ -3920,47 +3931,164 @@ def extract_pages(pdf_bytes, pages):
     buf = io.BytesIO(); wr.write(buf)
     return buf.getvalue()
 
-def _sd_signed_path(deal_path):
-    return deal_path[:-len(".json")] + ".signed.pdf"
+def _parse_pages(txt, n):
+    """'3, 7-9' -> [2, 6, 7, 8] (0-based, within the pack)."""
+    out = []
+    for part in re.split(r"[,\s]+", (txt or "").strip()):
+        m = re.fullmatch(r"(\d+)(?:-(\d+))?", part)
+        if not m:
+            continue
+        a_, b_ = int(m.group(1)), int(m.group(2) or m.group(1))
+        out += [i - 1 for i in range(min(a_, b_), max(a_, b_) + 1) if 1 <= i <= n]
+    return out
 
-def _sd_get_signed(cfg, deal_path):
-    """The signed pack stored next to a saved deal, or None."""
-    r = _req.get(f"https://api.github.com/repos/{cfg['repo']}/contents/{_sd_signed_path(deal_path)}?ref={cfg['branch']}",
-                 headers=_sd_hdr(cfg, raw=True), timeout=60)
-    if r.status_code == 404:
-        return None
-    r.raise_for_status()
-    return r.content
+def _pg_label(pg):
+    return f"page {pg[0] + 1}" if len(pg) == 1 else f"pages {pg[0] + 1}-{pg[-1] + 1}"
 
-def _sd_put_signed(cfg, deal_path, pdf_bytes):
-    path = _sd_signed_path(deal_path)
-    url = f"https://api.github.com/repos/{cfg['repo']}/contents/{path}"
-    body = {"message": f"Signed pack for {deal_path}", "branch": cfg["branch"], "content": base64.b64encode(pdf_bytes).decode()}
-    ex = _req.get(url + f"?ref={cfg['branch']}", headers=_sd_hdr(cfg), timeout=20)
-    if ex.status_code == 200:
-        body["sha"] = ex.json().get("sha")
-    r = _req.put(url, headers=_sd_hdr(cfg), json=body, timeout=90)
-    if r.status_code in (401, 403, 404):
-        raise RuntimeError("GitHub wouldn't accept the file - check the token can write to the saved-deals repo.")
-    r.raise_for_status()
-
-def _signed_docs_ui(pdf_bytes, safe_name, key):
-    """Dropdown of the separate documents inside a signed pack, and a download button for the ones ticked."""
+def _signed_docs_ui(pdf_bytes, safe_name, key, cert_pages=0):
+    """Lists the documents inside a signed pack (with page numbers); the ones ticked download as one PDF."""
     try:
-        secs = split_signed_pack(pdf_bytes)
+        secs = split_signed_pack(pdf_bytes, cert_pages)
+        from pypdf import PdfReader
+        n_pages = len(PdfReader(io.BytesIO(pdf_bytes)).pages)
     except Exception as _e:
         st.error(f"Couldn't read that PDF: {_e}")
         return
-    names = [n for n, _ in secs]
-    pick = st.multiselect("Documents to download", names, key=key + "_ms", placeholder="Choose one or more documents...")
-    if pick:
-        pages = sorted(i for n, pg in secs if n in pick for i in pg)
-        label = _sd_slug(pick[0], keep="-")[:40] if len(pick) == 1 else f"{len(pick)}_documents"
-        st.download_button(f"📥 Download {len(pick)} document{'s' if len(pick) > 1 else ''} ({len(pages)} page{'s' if len(pages) != 1 else ''})",
-                           data=extract_pages(pdf_bytes, pages), file_name=f"{safe_name}_{label}.pdf", mime="application/pdf",
-                           use_container_width=True, key=key + "_dl")
-    st.download_button("📥 Download the whole signed pack", data=pdf_bytes, file_name=f"{safe_name}_SIGNED_PACK.pdf",
+    st.markdown(f"**{len(secs)} documents found** ({n_pages} pages). Tick the ones to send:")
+    labels = {n: f"{n}  ({_pg_label(pg)})" for n, pg in secs}
+    pick = st.multiselect("Documents to include", [n for n, _ in secs], format_func=lambda n: labels[n], key=key + "_ms",
+                          placeholder="Choose one or more documents...")
+    _have = {n for n, _ in secs}
+    _missing = [l for l in _PACK_DOC_NAMES if l not in _have]
+    if _missing:
+        st.caption("Not in this pack: " + ", ".join(_missing))
+    extra = st.text_input("Or add pages by number (e.g. 3, 7-9)", key=key + "_extra")
+    pages = sorted(set(i for n, pg in secs if n in pick for i in pg) | set(_parse_pages(extra, n_pages)))
+    if pages:
+        label = _sd_slug(pick[0], keep="-")[:40] if len(pick) == 1 and not extra.strip() else f"{len(pages)}_pages"
+        st.download_button(f"⬇️ Download {len(pages)} page{'s' if len(pages) != 1 else ''}", data=extract_pages(pdf_bytes, pages),
+                           file_name=f"{safe_name}_{label}.pdf", mime="application/pdf", use_container_width=True, key=key + "_dl")
+    st.download_button("📥 Download the whole pack", data=pdf_bytes, file_name=f"{safe_name}_SIGNED_PACK.pdf",
                        mime="application/pdf", use_container_width=True, key=key + "_dlall")
+
+_PACK_DOC_NAMES = [l for l in dict.fromkeys(l for _, l in _SPLIT_TITLES) if not l.startswith("Certificate")] + ["Certificate of Completion (signing record)"]
+
+# Zoho: the signed packs live on the customer's Legal Contract (the 'Contracts' module) as attachments.
+def zoho_contract_files(contract):
+    """PDF attachments on a Legal Contract -> [{id, name, size, mod}]."""
+    last = ""
+    for mod in dict.fromkeys([contract.get("rel"), "Contracts", "Legal_Contracts"]):
+        if not mod:
+            continue
+        try:
+            j = _zoho_get(f"{mod}/{contract['id']}/Attachments", {"fields": "id,File_Name,Size,Created_Time", "per_page": 100})
+        except Exception as _e:
+            last = str(_e); continue
+        if j.get("code") in ("OAUTH_SCOPE_MISMATCH", "NO_PERMISSION"):
+            raise RuntimeError("The Zoho connection can't read attachments. An admin needs to make a new refresh token in Admin -> Zoho "
+                               "(the 'Look-ups + deals + Zoho Sign' scope includes it).")
+        if "data" in j:
+            return [{"id": a["id"], "name": a.get("File_Name") or "file", "size": a.get("Size"), "mod": mod}
+                    for a in j["data"] if str(a.get("File_Name") or "").lower().endswith(".pdf")]
+        last = j.get("message") or j.get("code") or "no data"
+    if last:
+        raise RuntimeError(f"Couldn't list the documents on that contract ({last})")
+    return []
+
+def zoho_download_file(mod, contract_id, att_id):
+    r = _req.get(f"https://www.zohoapis.{_zoho_dc()}/crm/v6/{mod}/{contract_id}/Attachments/{att_id}", timeout=60,
+                 headers={"Authorization": f"Zoho-oauthtoken {_zoho_token()}"})
+    if r.status_code != 200 or not r.content.startswith(b"%PDF"):
+        raise RuntimeError(f"Zoho wouldn't give that file (status {r.status_code}).")
+    return r.content
+
+def _is_cert_name(n):
+    return bool(re.search(r"certificate|completion", n or "", re.I))
+
+def _join_pdfs(parts):
+    from pypdf import PdfReader, PdfWriter
+    wr = PdfWriter()
+    for b_ in parts:
+        for pg in PdfReader(io.BytesIO(b_)).pages:
+            wr.add_page(pg)
+    buf = io.BytesIO(); wr.write(buf)
+    return buf.getvalue()
+
+def _send_part_ui():
+    st.caption("Pull individual documents out of a signed pack, e.g. just the lease agreement for the finance company or the Letter of "
+               "Authority for the old provider. Nothing is stored here - signed packs stay on the customer's Legal Contract in Zoho.")
+    _src = st.radio("Where's the pack?", ["☁️ Find it in Zoho (Legal Contracts)", "⬆️ Upload a signed pack (PDF)"], key="sp_src")
+    if _src.startswith("⬆️"):
+        _up = st.file_uploader("Signed pack (PDF)", type=["pdf"], key="sp_split_up")
+        if _up is not None:
+            _signed_docs_ui(_up.getvalue(), _sd_slug(_up.name.rsplit(".", 1)[0], keep="-")[:50] or "signed_pack", "sp_split")
+        return
+    if not _zoho_configured():
+        st.info("Zoho isn't connected to this app yet - use the upload option for now.")
+        return
+    _q = st.text_input("Customer's company name", key="sp_zq", placeholder="one distinctive word works best")
+    if st.button("🔎 Search Zoho", key="sp_zgo", use_container_width=True) and _q.strip():
+        try:
+            st.session_state["_sp_accts"] = zoho_search_accounts(_q.strip())
+            st.session_state["_sp_cons"] = None; st.session_state.pop("_sp_pack", None)
+            st.session_state["_sp_err"] = "" if st.session_state["_sp_accts"] else "No customers found - try one word of the name."
+        except Exception as _e:
+            st.session_state["_sp_accts"] = []; st.session_state["_sp_err"] = f"Couldn't search Zoho: {_e}"
+    if st.session_state.get("_sp_err"):
+        st.warning(st.session_state["_sp_err"])
+    _acs = st.session_state.get("_sp_accts") or []
+    if _acs:
+        _ai = st.selectbox("Customer", range(len(_acs)), key="sp_acct",
+                           format_func=lambda i: str(_acs[i].get("Account_Name") or "(no name)") +
+                           (f" - {_acs[i].get('Billing_City')}" if _acs[i].get("Billing_City") else ""))
+        if st.button("📂 Show their contracts", key="sp_cons_go", use_container_width=True):
+            try:
+                _rows, _note = zoho_load_contracts(_acs[_ai]["id"])
+                _rows = [r for r in _rows if r.get("id")]
+                st.session_state["_sp_cons"] = _rows
+                st.session_state["_sp_cons_note"] = _note
+                st.session_state.pop("_sp_pack", None)
+            except Exception as _e:
+                st.session_state["_sp_cons"] = []; st.session_state["_sp_cons_note"] = str(_e)
+        _cons = st.session_state.get("_sp_cons")
+        if _cons is not None:
+            if not _cons:
+                st.info("No Legal Contract on that customer. Older deals signed before the automation won't have one - download the PDF "
+                        "from Zoho Sign and use the upload option instead.")
+            else:
+                _ci = st.selectbox("Legal Contract", range(len(_cons)), key="sp_con",
+                                   format_func=lambda i: (_cons[i]["name"] or "Contract") + (f" - {_cons[i]['created'][:10]}" if _cons[i].get("created") else ""))
+                if st.button("📄 List the documents on it", key="sp_files_go", use_container_width=True):
+                    try:
+                        st.session_state["_sp_files"] = zoho_contract_files(_cons[_ci]); st.session_state["_sp_files_for"] = _cons[_ci]["id"]
+                        st.session_state.pop("_sp_pack", None)
+                    except Exception as _e:
+                        st.session_state["_sp_files"] = []; st.error(str(_e))
+                _fl = st.session_state.get("_sp_files") if st.session_state.get("_sp_files_for") == _cons[_ci]["id"] else None
+                if _fl is not None:
+                    _packs = [f for f in _fl if not _is_cert_name(f["name"])]
+                    _certs = [f for f in _fl if _is_cert_name(f["name"])]
+                    if not _packs:
+                        st.info("There are no PDFs on that contract.")
+                    else:
+                        _fi = st.selectbox("Signed pack", range(len(_packs)), key="sp_file", format_func=lambda i: _packs[i]["name"])
+                        if st.button("⬇️ Load this document", key="sp_load", type="primary", use_container_width=True):
+                            try:
+                                _parts = [zoho_download_file(_packs[_fi]["mod"], _cons[_ci]["id"], _packs[_fi]["id"])]
+                                _ncert = 0
+                                for _c in _certs:       # Zoho's signing certificate goes on the end
+                                    try:
+                                        _cb = zoho_download_file(_c["mod"], _cons[_ci]["id"], _c["id"])
+                                        from pypdf import PdfReader as _PR
+                                        _ncert += len(_PR(io.BytesIO(_cb)).pages); _parts.append(_cb)
+                                    except Exception: pass
+                                st.session_state["_sp_pack"] = (_join_pdfs(_parts), _sd_slug(_packs[_fi]["name"].rsplit(".", 1)[0], keep="-")[:50], _ncert)
+                            except Exception as _e:
+                                st.error(f"Couldn't load it: {_e}")
+    _pk = st.session_state.get("_sp_pack")
+    if _pk:
+        st.divider()
+        _signed_docs_ui(_pk[0], _pk[1], "sp_zoho", _pk[2])
 
 # ─── QUOTE SAVE / LOAD ───────────────────────────────────────────────────────
 with st.expander("💾 Save / Load Quote", expanded=False):
@@ -4067,35 +4195,10 @@ with st.expander("💾 Save / Load Quote", expanded=False):
                     except Exception as _e:
                         st.error(f"Couldn't load that deal: {_e}")
 
-                st.markdown("**📑 Signed paperwork for this deal**")
-                st.caption("Once the pack is signed, attach the signed PDF here (the copy from Zoho Sign). It is kept with the deal, and "
-                           "you can then download any single document from it - e.g. just the Exceptional Commercial Arrangement.")
-                _sp_path = _shown[_pick]["path"]
-                _sp_key = "_sd_signed_" + _sp_path
-                if st.button("📑 Open the signed paperwork", use_container_width=True, key="sd_signed_open"):
-                    try:
-                        st.session_state[_sp_key] = _sd_get_signed(_sdc, _sp_path) or b""
-                    except Exception as _e:
-                        st.error(f"Couldn't get the signed paperwork: {_e}")
-                _sp = st.session_state.get(_sp_key)
-                if _sp is not None:
-                    _sp_safe = _shown[_pick]["customer"]
-                    if _sp:
-                        st.success("Signed pack found for this deal.")
-                        _signed_docs_ui(_sp, _sp_safe, "sd_sp")
-                    else:
-                        st.info("No signed pack attached to this deal yet.")
-                    _up = st.file_uploader("Attach / replace the signed pack (PDF)", type=["pdf"], key="sd_sp_up")
-                    if _up is not None and st.button("☁️ Save it with this deal", use_container_width=True, key="sd_sp_save"):
-                        try:
-                            _b = _up.getvalue()
-                            split_signed_pack(_b)
-                            _sd_put_signed(_sdc, _sp_path, _b)
-                            st.session_state[_sp_key] = _b
-                            st.success("Saved with the deal.")
-                            st.rerun()
-                        except Exception as _e:
-                            st.error(f"Couldn't save it: {_e}")
+
+# ─── SEND PART OF A SIGNED PACK (from Zoho Legal Contracts, or an uploaded PDF) ───
+with st.expander("✂️ Send part of a pack", expanded=False):
+    _send_part_ui()
 
 # ═══════════════════════════════════════════════════════════════════════════
 #  ❄️ AIR CONDITIONING  (the SteadyTemp price book, added as an extra offering)
