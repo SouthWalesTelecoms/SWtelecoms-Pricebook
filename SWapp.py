@@ -1781,8 +1781,8 @@ def _zoho_setup_ui(kp="_zt"):
 # Needs a refresh token made with the FULL scope (Admin -> Zoho -> "Look-ups + deals + Zoho Sign").
 # Optional Secrets: ZOHO_STAGE_SENT = Deal stage while the paperwork is out (default "Negotiation/Review").
 # The signed envelope is picked up by Zoho Flow -> the CRM function made in Admin -> Zoho -> "Signed paperwork automation".
-ZOHO_FULL_SCOPE = "ZohoCRM.modules.ALL,ZohoCRM.settings.READ,ZohoSign.documents.ALL"
-ZOHO_READ_SCOPE = "ZohoCRM.modules.READ,ZohoCRM.settings.READ"
+ZOHO_FULL_SCOPE = "ZohoCRM.modules.ALL,ZohoCRM.settings.READ,ZohoCRM.files.READ,ZohoSign.documents.ALL"
+ZOHO_READ_SCOPE = "ZohoCRM.modules.READ,ZohoCRM.settings.READ,ZohoCRM.files.READ"
 
 def _zoho_send(method, path, body=None):
     """CRM write (POST/PUT) -> parsed reply. Raises with a plain-English message on failure."""
@@ -4010,6 +4010,10 @@ def zoho_download_file(kind, contract_id, file_id):
     else:
         url = f"https://www.zohoapis.{_zoho_dc()}/crm/v6/files?id={file_id}"
     r = _req.get(url, timeout=60, headers={"Authorization": f"Zoho-oauthtoken {_zoho_token()}"})
+    if r.status_code == 401 and "OAUTH_SCOPE_MISMATCH" in r.text:
+        raise RuntimeError("Zoho needs one more permission to hand over files. An admin needs to make a new refresh token in Admin -> Zoho "
+                           "(pick either scope option - both now include file reading), paste it into the app's Secrets as ZOHO_REFRESH_TOKEN, "
+                           "and reboot the app.")
     if r.status_code != 200 or not r.content.startswith(b"%PDF"):
         raise RuntimeError(f"Zoho wouldn't give that file (status {r.status_code}): {r.text[:120]!r}")
     return r.content
