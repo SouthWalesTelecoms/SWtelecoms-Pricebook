@@ -584,7 +584,7 @@ def _default_config():
         },
         "handsets_desktop": [
             {"name": "Grandstream GRP2612W",      "buy": 42.00,  "poe": True,  "cat": "Desktop"},
-            {"name": "Grandstream GRP2615",       "buy": 95.00,  "poe": True,  "cat": "Desktop"},
+            {"name": "Grandstream GRP2624 Pro",   "buy": 117.00, "poe": True,  "cat": "Desktop"},
             {"name": "Grandstream GRP2650",       "buy": 98.00,  "poe": True,  "cat": "Desktop"},
             {"name": "Grandstream GXV3350",       "buy": 130.00, "poe": True,  "cat": "Desktop"},
             {"name": "Grandstream GXV3470",       "buy": 223.00, "poe": True,  "cat": "Desktop"},
@@ -802,6 +802,10 @@ def _sw_normalise(cfg):
     C_["vc_sell_per_seat"] = _sw_sell(C_.get("vc_cost_per_seat", 2.95))
     C_["wallboard_sell"] = _sw_sell(C_.get("wallboard_cost", 5.00))
     C_["cs_min_sell"] = _sw_sell(C_.get("cs_min_buy", 0.10))
+    # The GRP2615 has been replaced by the GRP2624 Pro - drop it from any older saved config
+    cfg["handsets_desktop"] = [i for i in (cfg.get("handsets_desktop") or []) if (i or {}).get("name") != "Grandstream GRP2615"]
+    if not any((i or {}).get("name") == "Grandstream GRP2624 Pro" for i in cfg["handsets_desktop"]):
+        cfg["handsets_desktop"].append({"name": "Grandstream GRP2624 Pro", "buy": 117.00, "poe": True, "cat": "Desktop"})
     for _k in ("handsets_desktop", "handsets_cordless", "headsets", "other_hardware", "switches", "routers"):
         for _i in cfg.get(_k, []) or []:
             if isinstance(_i, dict) and _i.get("buy") not in (None, ""):
@@ -1014,7 +1018,7 @@ PRODUCT_IMAGES = {
     "Grandstream GRP2601P":    "images/grp2601p.jpg",
     "Grandstream GRP2602P":    "images/grp2602p.jpg",
     "Grandstream GRP2603P":    "images/grp2603p.jpg",
-    "Grandstream GRP2615":     "images/grp2615.jpg",
+    "Grandstream GRP2624 Pro": "images/GRP2624_Pro.png",
     "Grandstream GRP2616":     "images/grp2616.jpg",
     "Grandstream GXV3350":     "images/gxv3350.jpg",
     "Grandstream GXV3470":     "images/gxv3470.jpg",
@@ -1079,6 +1083,12 @@ def get_product_image_b64(name):
         return b64, best[1]
     # 3. Explicit PRODUCT_IMAGES dict path
     img_path = PRODUCT_IMAGES.get(name)
+    if img_path and not Path(img_path).exists() and Path("images").exists():
+        # same file saved with different capitals / spaces / underscores (GRP2624 Pro.png, grp2624_pro.PNG ...)
+        _want = _norm(Path(img_path).stem)
+        for _f in Path("images").iterdir():
+            if _f.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp") and _norm(_f.stem) == _want:
+                img_path = str(_f); break
     if img_path and Path(img_path).exists():
         try:
             with open(img_path, "rb") as f_:
